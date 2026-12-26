@@ -13,10 +13,11 @@ It uses the camera's "Connect to Smart Device" menu in STA mode (the camera join
 ## Features
 
 - **Connection wizard**: three-step guide (phone hotspot → camera STA pairing → discover & connect), automatic pairing-code confirmation, last-camera memory with quick reconnect
-- **Settings drawer**: tap the "NiConn" title on the connection page to slide it in from the left (iOS style); configurable live view frame rate (battery saver / balanced / smooth), default landscape, keep screen on, gallery thumbnail columns, in-app Chinese/English language switch (system / Chinese / English); diagnostics section to export/clear app logs; "About" shows version info and **Check for Updates**
+- **UI & theme**: the Matte Graphite design system (dark pro camera look) with theme switch (System / Light / Dark) applied instantly across the app; new app icon with adaptive icon support
+- **Settings drawer**: tap the "NiConn" title or the gear icon on the connection page to slide it in from the left; switch theme, configure live view frame rate (battery saver / balanced / smooth), default landscape, keep screen on, gallery thumbnail columns, in-app Chinese/English language switch (system / Chinese / English); diagnostics section to export/clear app logs; "About" shows version info and **Check for Updates**
 - **Check for Updates**: one tap compares against the latest GitHub Release and jumps to the release page when a newer version exists; reads the repository web endpoint instead of the GitHub API to avoid API rate limits triggered by shared egress IPs on mobile networks
-- **Live view**: ~10fps wireless viewfinder; tap-to-focus (single-point AF area mode + green focus box); shutter release; ISO / shutter speed / aperture / exposure compensation / white balance adjusted to the values the camera actually supports; landscape mode
-- **Gallery**: thumbnail grid (JPEG/NEF badges, scroll-ahead prefetch), full-screen viewer (thumbnail shown instantly, quick preview within a second, original image seamlessly replaces it at full sharpness; EXIF auto-rotation, pinch zoom around the fingers, pan clamped to image bounds, double-tap to reset), photo details (filename, size, resolution, ISO, shutter, aperture, focal length, capture date), delete, long-press multi-select batch download
+- **Live view**: ~10fps wireless viewfinder; tap-to-focus (single-point AF area mode + camera-reported AF box, mapped precisely from the LiveView header whole/image sizes); shutter release; exposure compensation / white balance / ISO / shutter speed / aperture via an inline **wheel picker** that expands above the five parameter tiles (no overlay, no dimming; works in landscape); current values, supported enums and writability stay in sync with the camera (~0.8 s polling), and tiles turn gray when the shooting mode makes a parameter AUTO / read-only; shutter speeds shown as standard camera stops; landscape mode
+- **Gallery**: thumbnail grid (JPEG/NEF badges, scroll-ahead prefetch) with an **ALL / JPG / NEF** format filter (removes RAW+JPG duplicates); theme-aware full-screen viewer (thumbnail shown instantly, quick preview within a second, original image seamlessly replaces it at full sharpness; EXIF auto-rotation, pinch zoom around the fingers, pan clamped to image bounds, double-tap to reset); full EXIF photo details (filename, format, size, full resolution, ISO, shutter, aperture, focal length, lens, camera, capture date) in a scrollable dialog; delete, long-press multi-select batch download
 - **Photo watermark**: two layouts whose designs are adapted from the open-source project [photix-mark-web](https://github.com/LeoonLiang/photix-mark-web) (see [Acknowledgements](#acknowledgements))
   - **Classic layout**: bottom watermark bar with four-corner composition — top-left "brand + model" (brand deduplicated when the model name already includes it), bottom-left lens (falls back to `Unknown Lens` when missing), top-right focal length / aperture / shutter / ISO, bottom-right capture time, brand logo image on the far right
   - **Artistic layout**: blurred background fill + rounded, shadowed main image (centered, slightly above middle) + camera and shooting parameters as text at the bottom
@@ -35,12 +36,11 @@ Protocol details (frame format, pairing code, live view, gallery commands, etc.)
 
 ## Prebuilt APK
 
-- File: [release/NiConn_Demo-v0.1.5.apk](release/NiConn_Demo-v0.1.5.apk)
-- Version: **v0.1.5** (versionCode 6, debug signed)
-- Build date: 2026-10-26
-- Unit tests: 103 test cases, all passing
-- ⚠️ This version contains **not fully verified** performance/interaction optimizations plus the new in-app Chinese/English language switch; keep the previous package around for rollback
-- Install: allow "Install unknown apps", or `adb install -r release/NiConn_Demo-v0.1.5.apk`
+- File: [release/NiConn_Demo-v0.2.0.apk](release/NiConn_Demo-v0.2.0.apk)
+- Version: **v0.2.0** (versionCode 7, debug signed)
+- Build date: 2026-12-27
+- Unit tests: 107 test cases, all passing
+- Install: allow "Install unknown apps", or `adb install -r release/NiConn_Demo-v0.2.0.apk`
 
 See [Releases](https://github.com/Debugzzz/NiConn_DEMO/releases) for previous versions.
 
@@ -53,7 +53,7 @@ Requirements: JDK 17+, Android SDK (compileSdk 36), Android Studio or command-li
 # Output: app/build/outputs/apk/debug/app-debug.apk (file name = module name app + build type debug)
 ```
 
-Running `./gradlew :app:assembleRelease` produces `app-release.apk` (debug-signed when no signing config is set). The demo package shipped in this repo was renamed to `NiConn_Demo-v0.1.3.apk`.
+Running `./gradlew :app:assembleRelease` produces `app-release.apk` (debug-signed when no signing config is set). The demo package shipped in this repo was renamed to `NiConn_Demo-v0.2.0.apk`.
 
 Install on a phone:
 
