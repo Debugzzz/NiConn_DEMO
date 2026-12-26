@@ -6,11 +6,13 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,15 +24,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.niconn.service.AppSettingsStore
 import com.niconn.service.FrameRateMode
+import com.niconn.service.ThemeMode
 import com.niconn.update.UpdateChecker
 import com.niconn.update.UpdateResult
 import kotlinx.coroutines.launch
@@ -57,7 +62,7 @@ import kotlinx.coroutines.launch
 private const val REPO_URL = "https://github.com/Debugzzz/NiConn_DEMO"
 
 /**
- * iOS 风格左侧设置抽屉：占屏宽 3/4，深色遮罩点击关闭，支持返回键关闭。
+ * 左侧设置抽屉：占屏宽约 3/4，深色遮罩点击关闭，支持返回键关闭。
  */
 @Composable
 fun SettingsDrawer(
@@ -76,37 +81,60 @@ fun SettingsDrawer(
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)),
+            exit = fadeOut(tween(Motion.FAST, easing = Motion.easeIn)),
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0x66000000))
-                    .clickable(onClick = onClose),
+                    .background(Color(0x99000000))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClose,
+                    ),
             )
         }
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally { -it },
-            exit = slideOutHorizontally { -it },
+            enter = slideInHorizontally(tween(Motion.SLOW, easing = Motion.easeOut)) { -it },
+            exit = slideOutHorizontally(tween(Motion.FAST, easing = Motion.easeIn)) { -it },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(0.75f)
-                    .background(Apple.surface)
+                    .fillMaxWidth(0.8f)
+                    .clip(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp))
+                    .background(Graphite.bg)
+                    .border(
+                        1.dp,
+                        Graphite.line,
+                        RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                    )
+                    .statusBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
+                    .padding(bottom = 28.dp),
             ) {
-                DrawerHeader()
+                DrawerHeader(onClose = onClose)
+                val themeMode by settings.themeMode.collectAsState()
+                GraphiteSectionHeader(stringResource(R.string.settings_theme))
+                GraphiteCard(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                        val themeLabels = ThemeMode.entries.map { stringResource(it.labelRes) }
+                        GraphiteSegmented(
+                            options = ThemeMode.entries,
+                            selected = themeMode,
+                            label = { mode -> themeLabels[ThemeMode.entries.indexOf(mode)] },
+                        ) { settings.setThemeMode(it) }
+                    }
+                }
                 val frameRate by settings.frameRate.collectAsState()
                 val defaultLandscape by settings.defaultLandscape.collectAsState()
                 val keepScreenOn by settings.keepScreenOn.collectAsState()
                 // 语言：应用内切换（AppCompatDelegate 持久化，Activity 自动重建）
-                AppleSectionHeader(stringResource(R.string.settings_language))
-                AppleCard(Modifier.padding(horizontal = 20.dp)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                GraphiteSectionHeader(stringResource(R.string.settings_language))
+                GraphiteCard(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
                         val langTags = listOf("system", "zh", "en")
                         val langLabels = listOf(
                             stringResource(R.string.settings_language_system),
@@ -114,7 +142,7 @@ fun SettingsDrawer(
                             "English",
                         )
                         val currentTag = currentLanguageTag()
-                        IosSegmented(
+                        GraphiteSegmented(
                             options = langLabels,
                             selected = langLabels[langTags.indexOf(currentTag).coerceAtLeast(0)],
                         ) { label ->
@@ -122,32 +150,38 @@ fun SettingsDrawer(
                         }
                     }
                 }
-                AppleSectionHeader(stringResource(R.string.settings_liveview))
-                AppleCard(Modifier.padding(horizontal = 20.dp)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text(stringResource(R.string.settings_frame_rate), fontSize = 17.sp)
-                        Spacer(Modifier.height(8.dp))
+                GraphiteSectionHeader(stringResource(R.string.settings_liveview))
+                GraphiteCard(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                        Text(
+                            stringResource(R.string.settings_frame_rate),
+                            color = Graphite.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(9.dp))
                         val frameRateLabels = FrameRateMode.entries.map { stringResource(it.labelRes) }
-                        IosSegmented(
+                        GraphiteSegmented(
                             options = frameRateLabels,
                             selected = stringResource(frameRate.labelRes),
                         ) { label ->
                             FrameRateMode.entries.getOrNull(frameRateLabels.indexOf(label))
                                 ?.let { settings.setFrameRate(it) }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             stringResource(R.string.settings_frame_rate_hint),
-                            fontSize = 12.sp,
-                            color = Apple.secondaryLabel,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = Graphite.muted,
                         )
-                        DividerInset()
+                        GraphiteDivider(Modifier.padding(top = 12.dp))
                         SwitchRow(
                             title = stringResource(R.string.settings_default_landscape),
                             subtitle = stringResource(R.string.settings_default_landscape_hint),
                             checked = defaultLandscape,
                         ) { settings.setDefaultLandscape(it) }
-                        DividerInset()
+                        GraphiteDivider()
                         SwitchRow(
                             title = stringResource(R.string.settings_keep_screen_on),
                             subtitle = stringResource(R.string.settings_keep_screen_on_hint),
@@ -156,35 +190,40 @@ fun SettingsDrawer(
                     }
                 }
                 val gridColumns by settings.gridColumns.collectAsState()
-                AppleSectionHeader(stringResource(R.string.settings_gallery))
-                AppleCard(Modifier.padding(horizontal = 20.dp)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text(stringResource(R.string.settings_grid_columns), fontSize = 17.sp)
-                        Spacer(Modifier.height(8.dp))
-                        IosSegmented(
+                GraphiteSectionHeader(stringResource(R.string.settings_gallery))
+                GraphiteCard(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                        Text(
+                            stringResource(R.string.settings_grid_columns),
+                            color = Graphite.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        GraphiteSegmented(
                             options = listOf("3", "4", "5"),
                             selected = gridColumns.toString(),
                         ) { settings.setGridColumns(it.toInt()) }
                     }
                 }
-                AppleSectionHeader(stringResource(R.string.settings_diagnostics))
+                GraphiteSectionHeader(stringResource(R.string.settings_diagnostics))
                 val context = LocalContext.current
-                AppleCard(Modifier.padding(horizontal = 20.dp)) {
+                GraphiteCard(Modifier.padding(horizontal = 16.dp)) {
                     Column {
                         AboutActionRow(stringResource(R.string.settings_export_logs), Icons.Filled.ChevronRight) {
                             exportLogs(context)
                         }
-                        DividerInset()
+                        GraphiteDivider(Modifier.padding(start = 14.dp))
                         AboutActionRow(stringResource(R.string.settings_clear_logs), Icons.Filled.ChevronRight) {
                             com.niconn.AppLog.clear()
                         }
                     }
                 }
-                AppleSectionHeader(stringResource(R.string.settings_about))
-                AppleCard(Modifier.padding(horizontal = 20.dp)) {
+                GraphiteSectionHeader(stringResource(R.string.settings_about))
+                GraphiteCard(Modifier.padding(horizontal = 16.dp)) {
                     Column {
                         AboutValueRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
-                        DividerInset()
+                        GraphiteDivider(Modifier.padding(start = 14.dp))
                         AboutActionRow(
                             label = stringResource(R.string.settings_check_update),
                             icon = Icons.Filled.ChevronRight,
@@ -205,27 +244,28 @@ fun SettingsDrawer(
                                 checking = false
                             }
                         }
-                        DividerInset()
+                        GraphiteDivider(Modifier.padding(start = 14.dp))
                         AboutActionRow(stringResource(R.string.settings_github), Icons.Filled.ChevronRight) {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)))
                             }
                         }
-                        DividerInset()
+                        GraphiteDivider(Modifier.padding(start = 14.dp))
                         AboutValueRow(stringResource(R.string.settings_license), "PolyForm NC 1.0.0")
-                        DividerInset()
+                        GraphiteDivider(Modifier.padding(start = 14.dp))
                         AboutValueRow(stringResource(R.string.settings_device_support), stringResource(R.string.settings_device_support_value))
                     }
                 }
                 Text(
                     stringResource(R.string.settings_legal),
-                    fontSize = 12.sp,
-                    color = Apple.secondaryLabel,
-                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = Graphite.muted,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 )
 
                 pendingUpdate?.let { info ->
-                    AppleAlert(
+                    GraphiteAlert(
                         title = localString(context, R.string.settings_update_dialog_title, info.latestVersion),
                         onDismiss = { pendingUpdate = null },
                         confirmText = stringResource(R.string.settings_update_go),
@@ -241,7 +281,8 @@ fun SettingsDrawer(
                         Text(
                             localString(context, R.string.settings_update_dialog_body, BuildConfig.VERSION_NAME),
                             fontSize = 13.sp,
-                            color = Apple.secondaryLabel,
+                            lineHeight = 19.sp,
+                            color = Graphite.muted,
                         )
                     }
                 }
@@ -249,7 +290,6 @@ fun SettingsDrawer(
         }
     }
 }
-
 
 /** 非组合上下文（如协程回调）取带参本地化字符串。 */
 private fun localString(context: android.content.Context, res: Int, arg: String): String =
@@ -298,69 +338,49 @@ private fun exportLogs(context: android.content.Context) {
 }
 
 @Composable
-private fun DrawerHeader() {
-    Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
-        Row {
-            Text(
-                "Ni",
-                color = Color(0xFFFFCC00),
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-            )
-            Text(
-                "Conn",
-                color = Apple.label,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-            )
-        }
-        Text(stringResource(R.string.settings_title), fontSize = 13.sp, color = Apple.secondaryLabel)
-    }
-}
-
-/** iOS 风格分段选择器（灰底轨道 + 白色选中段）。 */
-@Composable
-fun <T> IosSegmented(
-    options: List<T>,
-    selected: T,
-    modifier: Modifier = Modifier,
-    onSelect: (T) -> Unit,
-) {
+private fun DrawerHeader(onClose: () -> Unit) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .background(Apple.fill, RoundedCornerShape(9.dp))
-            .padding(2.dp)
-            .height(30.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(start = 22.dp, end = 14.dp, top = 22.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(
-                        if (isSelected) Color.White else Color.Transparent,
-                        RoundedCornerShape(7.dp),
-                    )
-                    .clickable { onSelect(option) },
-                contentAlignment = Alignment.Center,
-            ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    option.toString(),
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) Apple.label else Apple.secondaryLabel,
+                    "Ni",
+                    color = Graphite.accentText,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp,
+                )
+                Text(
+                    "Conn",
+                    color = Graphite.text,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp,
                 )
             }
+            Text(
+                stringResource(R.string.settings_title),
+                fontSize = 12.sp,
+                color = Graphite.muted,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
+        GraphiteIconButton(
+            icon = Icons.Filled.Close,
+            contentDescription = stringResource(R.string.gallery_close),
+            onClick = onClose,
+            background = Graphite.surface,
+            tint = Graphite.muted,
+            size = 34,
+        )
     }
 }
 
-/** iOS 风格开关行。 */
+/** 深色开关行。 */
 @Composable
 private fun SwitchRow(
     title: String,
@@ -374,22 +394,19 @@ private fun SwitchRow(
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 17.sp)
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = Graphite.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             subtitle?.let {
-                Text(it, fontSize = 12.sp, color = Apple.secondaryLabel)
+                Text(
+                    it,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = Graphite.muted,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = Apple.green,
-                uncheckedTrackColor = Apple.fill,
-                checkedThumbColor = Color.White,
-                uncheckedThumbColor = Color.White,
-            ),
-        )
+        GraphiteSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -398,12 +415,12 @@ private fun AboutValueRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 17.sp)
+        Text(label, color = Graphite.text, fontSize = 14.sp)
         Spacer(Modifier.weight(1f))
-        Text(value, fontSize = 15.sp, color = Apple.secondaryLabel)
+        Text(value, fontSize = 12.5.sp, color = Graphite.muted)
     }
 }
 
@@ -418,28 +435,19 @@ private fun AboutActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 17.sp)
+        Text(label, color = Graphite.text, fontSize = 14.sp)
         Spacer(Modifier.weight(1f))
         value?.let {
             Text(
                 it,
-                fontSize = 15.sp,
-                color = Apple.secondaryLabel,
+                fontSize = 12.5.sp,
+                color = Graphite.muted,
                 modifier = Modifier.padding(end = 6.dp),
             )
         }
-        Icon(icon, contentDescription = null, tint = Apple.secondaryLabel)
+        Icon(icon, contentDescription = null, tint = Graphite.muted, modifier = Modifier.size(18.dp))
     }
-}
-
-@Composable
-private fun DividerInset() {
-    HorizontalDivider(
-        thickness = 0.5.dp,
-        color = Apple.separator,
-        modifier = Modifier.padding(start = 0.dp),
-    )
 }

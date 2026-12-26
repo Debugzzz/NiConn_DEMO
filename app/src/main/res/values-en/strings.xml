@@ -137,4 +137,26 @@
     <string name="wm_section_art">Art Layout Settings</string>
     <string name="wm_margin">Image margin</string>
     <string name="wm_blur">Background blur</string>
+
+    <!-- Dark redesign additions -->
+    <string name="conn_chip_ready">READY</string>
+    <string name="conn_ready_title">Connect your camera</string>
+    <string name="conn_ready_sub">Wireless PTP/IP link over your phone hotspot, no cable needed</string>
+    <string name="conn_chip_scanning">SCANNING</string>
+    <string name="conn_discovering_hint">Make sure your hotspot is on and the camera has joined it and is on the pairing screen</string>
+    <string name="conn_discovered_count">%1$d cameras found</string>
+    <string name="conn_connecting_hint">Establishing PTP/IP session…</string>
+    <string name="conn_saved_last">Last connected</string>
+    <string name="lv_standby">STANDBY</string>
+    <string name="gallery_selected_count">%1$d selected</string>
+    <string name="gallery_empty">No photos</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="gallery_filter_all">ALL</string>
+    <string name="gallery_filter_jpg">JPG</string>
+    <string name="gallery_filter_nef">NEF</string>
+    <string name="gallery_filter_empty">No photos in this filter</string>
+    <string name="gallery_info_loading">Loading…</string>
 </resources>

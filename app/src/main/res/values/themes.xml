@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- AppCompat 系主题：应用内语言切换（AppCompatDelegate）要求 Activity 为
-         AppCompatActivity 且主题继承 Theme.AppCompat.* -->
-    <style name="Theme.NiConn" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="android:windowBackground">#F2F2F7</item>
-        <item name="android:statusBarColor">#F2F2F7</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
+         AppCompatActivity 且主题继承 Theme.AppCompat.*。
+         Matte Graphite 深色主题：近黑底 + 浅色系统栏图标。 -->
+    <style name="Theme.NiConn" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#101113</item>
+        <item name="android:statusBarColor">#101113</item>
+        <item name="android:navigationBarColor">#101113</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

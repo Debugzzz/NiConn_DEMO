@@ -3,9 +3,9 @@ package com.niconn.app
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.niconn.discovery.NsdCameraDiscovery
 import com.niconn.protocol.PtpIpSession
 import java.util.Locale
@@ -13,6 +13,7 @@ import com.niconn.service.AppSettingsStore
 import com.niconn.service.CameraService
 import com.niconn.service.ClientIdentityStore
 import com.niconn.service.SavedCameraStore
+import com.niconn.service.ThemeMode
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,23 +25,19 @@ class MainActivity : AppCompatActivity() {
             sessionFactory = { PtpIpSession() },
             identity = ClientIdentityStore(this).getOrCreate(),
         )
+        val settings = AppSettingsStore(this)
+        val savedCameraStore = SavedCameraStore(this)
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Apple.blue,
-                    onPrimary = Color.White,
-                    error = Apple.red,
-                    background = Apple.background,
-                    onBackground = Apple.label,
-                    surface = Apple.surface,
-                    onSurface = Apple.label,
-                    onSurfaceVariant = Apple.secondaryLabel,
-                    outlineVariant = Apple.separator,
-                ),
-            ) {
+            val themeMode by settings.themeMode.collectAsState()
+            val darkTheme = when (themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            GraphiteTheme(dark = darkTheme) {
                 MainScreen(
-                    viewModel = ConnectionViewModel(cameraService, SavedCameraStore(this)),
-                    settings = AppSettingsStore(this),
+                    viewModel = ConnectionViewModel(cameraService, savedCameraStore),
+                    settings = settings,
                 )
             }
         }

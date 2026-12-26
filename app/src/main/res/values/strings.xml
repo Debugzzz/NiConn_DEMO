@@ -137,4 +137,26 @@
     <string name="wm_section_art">艺术版式设置</string>
     <string name="wm_margin">主图边距</string>
     <string name="wm_blur">背景模糊</string>
+
+    <!-- 深色改版新增 -->
+    <string name="conn_chip_ready">READY</string>
+    <string name="conn_ready_title">连接你的相机</string>
+    <string name="conn_ready_sub">通过手机热点与 PTP/IP 无线连接，无需数据线</string>
+    <string name="conn_chip_scanning">SCANNING</string>
+    <string name="conn_discovering_hint">请确认手机热点已开启，且相机已加入热点并停留在配对界面</string>
+    <string name="conn_discovered_count">已发现 %1$d 台相机</string>
+    <string name="conn_connecting_hint">正在建立 PTP/IP 会话…</string>
+    <string name="conn_saved_last">上次连接</string>
+    <string name="lv_standby">待机</string>
+    <string name="gallery_selected_count">已选 %1$d 张</string>
+    <string name="gallery_empty">暂无照片</string>
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="gallery_filter_all">ALL</string>
+    <string name="gallery_filter_jpg">JPG</string>
+    <string name="gallery_filter_nef">NEF</string>
+    <string name="gallery_filter_empty">该筛选下暂无照片</string>
+    <string name="gallery_info_loading">读取中…</string>
 </resources>

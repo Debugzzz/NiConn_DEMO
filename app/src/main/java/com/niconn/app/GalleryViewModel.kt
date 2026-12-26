@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
+/** 相册格式筛选：全部 / 仅 JPG / 仅 NEF（相机同时保存 JPG+NEF 时可去掉重复项）。 */
+enum class GalleryFilter { ALL, JPG, NEF }
+
 class GalleryViewModel(
     private val getSession: () -> PtpIpSession?,
     private val getThumbCache: () -> ThumbCache? = { null },
@@ -35,6 +38,9 @@ class GalleryViewModel(
     val gridState = LazyGridState()
     private val _items = MutableStateFlow<List<GalleryItem>>(emptyList())
     val items: StateFlow<List<GalleryItem>> = _items
+    private var allItems: List<GalleryItem> = emptyList()
+    private val _filter = MutableStateFlow(GalleryFilter.ALL)
+    val filter: StateFlow<GalleryFilter> = _filter
     private val _selection = MutableStateFlow<Set<Int>>(emptySet())
     val selection: StateFlow<Set<Int>> = _selection
     private val _downloading = MutableStateFlow(false)
@@ -101,11 +107,13 @@ class GalleryViewModel(
                 // 网格立即可见：只取句柄列表；磁盘缓存校验（句柄消失则整册失效）
                 getThumbCache()?.retain(handles.toSet())
                 getFullCache()?.retain(handles.toSet())
-                _items.value = handles.map { GalleryItem(it, label(it)) }
+                allItems = handles.map { GalleryItem(it, label(it)) }
+                _items.value = applyFilter(allItems)
                 // 格式角标：3 次按格式过滤的批量查询，不再逐张 GetObjectInfo
                 val formats = controller.formatByHandle()
                 handleFormats.putAll(formats)
-                _items.value = handles.map { GalleryItem(it, label(it)) }
+                allItems = handles.map { GalleryItem(it, label(it)) }
+                _items.value = applyFilter(allItems)
                 com.niconn.AppLog.d("GAL", "refresh total=${handles.size} thumbs=${_thumbs.value.size} formats=${formats.size}")
             } catch (e: Exception) {
                 _error.value = AppLanguage.tr("读取相册失败", "Failed to read gallery") + ": ${e.message}"
@@ -194,8 +202,13 @@ class GalleryViewModel(
             return@withContext PreviewResult(decodeSharp(cached), parseExif(cached), true)
         }
         val session = getSession() ?: return@withContext PreviewResult(null, null, false)
-        val bytes = GalleryController(session).loadImage(handle)
-            ?.let { raw -> extractLargestEmbeddedJpeg(raw) ?: raw }
+        val raw = GalleryController(session).loadImage(handle)
+        // JPEG 原图直接使用（保留完整 EXIF）；只有 NEF 等 RAW 容器才提取内嵌预览 JPEG
+        val bytes = when {
+            raw == null -> null
+            raw.size >= 2 && raw[0] == 0xFF.toByte() && raw[1] == 0xD8.toByte() -> raw
+            else -> extractLargestEmbeddedJpeg(raw) ?: raw
+        }
         if (bytes != null && getSession() === session) fullCache?.store(handle, bytes)
         PreviewResult(bytes?.let { decodeSharp(it) }, bytes?.let { parseExif(it) }, false)
     }
@@ -215,6 +228,20 @@ class GalleryViewModel(
 
     fun clearSelection() {
         _selection.value = emptySet()
+    }
+
+    fun setFilter(filter: GalleryFilter) {
+        if (_filter.value == filter) return
+        _filter.value = filter
+        _selection.value = emptySet()
+        _items.value = applyFilter(allItems)
+        viewModelScope.launch { gridState.scrollToItem(0) }
+    }
+
+    private fun applyFilter(list: List<GalleryItem>): List<GalleryItem> = when (_filter.value) {
+        GalleryFilter.ALL -> list
+        GalleryFilter.JPG -> list.filter { it.formatLabel == "JPEG" || it.formatLabel == "JPG" }
+        GalleryFilter.NEF -> list.filter { it.formatLabel == "NEF" }
     }
 
     fun downloadSelected(context: Context) {
@@ -244,7 +271,8 @@ class GalleryViewModel(
                 val controller = GalleryController(session)
                 val deleted = _selection.value.filter { controller.delete(it) }.toSet()
                 // 本地直接移除已删项，不做整册刷新（照片多时太慢）
-                _items.value = _items.value.filter { it.handle !in deleted }
+                allItems = allItems.filter { it.handle !in deleted }
+                _items.value = applyFilter(allItems)
                 _thumbs.value = _thumbs.value.filterKeys { it !in deleted }
                 deleted.forEach {
                     handleFormats.remove(it)

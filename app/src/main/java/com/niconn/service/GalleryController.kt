@@ -20,11 +20,14 @@ class GalleryController(private val session: PtpIpSession) {
         return PtpDataCodec.parseObjectHandles(response.data)
     }
 
-    /** 按格式过滤获取句柄（GetObjectHandles 实测稳定，用于格式角标）。 */
+    /**
+     * 按格式过滤获取句柄（格式角标用）。
+     * 真机实测：Parameter3 必须传 0（全部目录）；传 0xFFFFFFFF 时相机会返回空列表。
+     */
     suspend fun listHandlesFor(format: Int): List<Int> {
         val response = session.sendCommand(
             NkOps.GetObjectHandles,
-            listOf(0xFFFFFFFF.toInt(), format, 0xFFFFFFFF.toInt()),
+            listOf(0xFFFFFFFF.toInt(), format, 0),
         )
         if (response.code != NkOps.OK) return emptyList()
         return PtpDataCodec.parseObjectHandles(response.data)

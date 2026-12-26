@@ -190,4 +190,26 @@ class PtpDataCodecTest {
         )
         assertEquals(listOf(0L, 333L, -333L), PtpDataCodec.parsePropDescEnums(bytes))
     }
+
+    @Test
+    fun `parses full prop desc with getSet current and signed enums`() {
+        // ExposureBiasCompensation(0x5010) INT16：default 0, current +5000, getSet=1
+        val data = byteArrayOf(
+            0x10, 0x50, // prop code
+            0x03, 0x00, // INT16
+            0x01, // GetSet
+            0x00, 0x00, // default 0
+            0x88.toByte(), 0x13, // current 5000
+            0x02, // enumeration
+            0x02, 0x00, // count 2
+            0x4D, 0x01, // +333
+            0xB3.toByte(), 0xFE.toByte(), // -333
+        )
+        val desc = PtpDataCodec.parsePropDesc(data)!!
+        assertEquals(0x5010, desc.code)
+        assertEquals(true, desc.getSet)
+        assertEquals(0L, desc.defaultValue)
+        assertEquals(5000L, desc.currentValue)
+        assertEquals(listOf(333L, -333L), desc.values)
+    }
 }

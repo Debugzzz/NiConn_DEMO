@@ -20,6 +20,10 @@ object PtpDataCodec {
         val wholeHeight: Int,
         val imageWidth: Int,
         val imageHeight: Int,
+        val displayWidth: Int = 0,
+        val displayHeight: Int = 0,
+        val displayCenterX: Int = 0,
+        val displayCenterY: Int = 0,
     )
 
     /** LiveViewObject 头部中的 AF 框（规范 9.7，坐标为 Whole size）。 */
@@ -70,7 +74,11 @@ object PtpDataCodec {
         if (wholeWidth <= 0 || wholeHeight <= 0 || imageWidth <= 0 || imageHeight <= 0) {
             return null
         }
-        return LiveViewInfo(wholeWidth, wholeHeight, imageWidth, imageHeight)
+        val displayWidth = bigEndianUShort(data, 20)
+        val displayHeight = bigEndianUShort(data, 22)
+        val displayCenterX = bigEndianUShort(data, 24)
+        val displayCenterY = bigEndianUShort(data, 26)
+        return LiveViewInfo(wholeWidth, wholeHeight, imageWidth, imageHeight, displayWidth, displayHeight, displayCenterX, displayCenterY)
     }
 
     /** GetObjectHandles 响应：NumElement(4LE) + ObjectHandle[NumElement](4LE)。 */
@@ -151,47 +159,59 @@ object PtpDataCodec {
         return data.copyOfRange(start, end + 2)
     }
 
+    /** GetDevicePropDesc(0x1014) 解析结果（规范 9.4）。 */
+    data class PropDesc(
+        val code: Int,
+        val dataType: Int,
+        /** 0=只读(Get) / 1=可读写(Get/Set)，见规范 9.4 GetSet 字段。 */
+        val getSet: Boolean,
+        val defaultValue: Long?,
+        val currentValue: Long?,
+        val values: List<Long>,
+    )
+
     /**
-     * 解析 GetDevicePropDesc(0x1014) 的枚举 Form（规范 9.4/9.6.2）：
+     * 解析 GetDevicePropDesc(0x1014) 的完整数据集（规范 9.4/9.6.2）：
      * PropCode(2) + DataType(2) + GetSet(1) + Default(DTS) + Current(DTS)
      * + FormFlag(1) + [NumberOfValue(2) + SupportedValue[DTS]]。
-     * 仅 2 字节属性码（0x1014 不支持 4 字节码）。
+     * 仅支持 2 字节属性码（0x1014 不支持 4 字节码）与枚举 Form；Range 等其它 Form 返回空 values。
      */
-    fun parsePropDescEnums(data: ByteArray): List<Long> {
-        if (data.size < 9) return emptyList()
-        var offset = 2 // DevicePropCode（2 字节）
-        val dataType = littleEndianUShort(data, offset)
-        offset += 2
-        offset += 1 // GetSet
+    fun parsePropDesc(data: ByteArray): PropDesc? {
+        if (data.size < 10) return null
+        var offset = 0
+        val code = littleEndianUShort(data, offset); offset += 2
+        val dataType = littleEndianUShort(data, offset); offset += 2
+        val getSet = (data[offset].toInt() and 0xFF) == 1; offset += 1
         val dts = when (dataType) {
             0x0003, 0x0004 -> 2
             0x0005, 0x0006 -> 4
-            else -> return emptyList()
+            else -> return null
         }
-        offset += dts // Factory Default
-        offset += dts // Current
-        if (offset >= data.size) return emptyList()
-        val formFlag = data[offset].toInt() and 0xFF
-        offset += 1
-        if (formFlag != 2) return emptyList()
-        if (offset + 2 > data.size) return emptyList()
-        val count = littleEndianUShort(data, offset)
-        offset += 2
-        val result = ArrayList<Long>(count)
-        repeat(count) {
-            if (offset + dts > data.size) return result
-            result += when {
-                // 有符号类型（INT16 0x0003 / INT32 0x0005，如曝光补偿的负值）需符号扩展，
-                // 否则 -333 会被读成 65203 显示成 +65.2
-                dts == 2 && dataType == 0x0003 -> littleEndianUShort(data, offset).toShort().toLong()
-                dts == 2 -> littleEndianUShort(data, offset).toLong()
-                dataType == 0x0005 -> littleEndianInt(data, offset).toLong()
-                else -> littleEndianInt(data, offset).toLong() and 0xFFFFFFFFL
+        fun readValue(off: Int): Long = when {
+            // 有符号类型（INT16 0x0003 / INT32 0x0005，如曝光补偿的负值）需符号扩展
+            dts == 2 && dataType == 0x0003 -> littleEndianUShort(data, off).toShort().toLong()
+            dts == 2 -> littleEndianUShort(data, off).toLong()
+            dataType == 0x0005 -> littleEndianInt(data, off).toLong()
+            else -> littleEndianInt(data, off).toLong() and 0xFFFFFFFFL
+        }
+        if (offset + dts * 2 + 1 > data.size) return null
+        val default = readValue(offset); offset += dts
+        val current = readValue(offset); offset += dts
+        val formFlag = data[offset].toInt() and 0xFF; offset += 1
+        val values = ArrayList<Long>()
+        if (formFlag == 2 && offset + 2 <= data.size) {
+            val count = littleEndianUShort(data, offset); offset += 2
+            repeat(count) {
+                if (offset + dts > data.size) return PropDesc(code, dataType, getSet, default, current, values)
+                values += readValue(offset)
+                offset += dts
             }
-            offset += dts
         }
-        return result
+        return PropDesc(code, dataType, getSet, default, current, values)
     }
+
+    /** 仅取枚举值列表（保留旧接口）。 */
+    fun parsePropDescEnums(data: ByteArray): List<Long> = parsePropDesc(data)?.values ?: emptyList()
 
     private fun indexOf(data: ByteArray, b0: Byte, b1: Byte, from: Int): Int {
         var i = from

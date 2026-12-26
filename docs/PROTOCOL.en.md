@@ -73,7 +73,7 @@
 
 - Data: LiveViewObject (1024-byte header + JPEG); JPEG resolution 640×424.
 - Header multi-byte fields are big-endian: whole size 5568×3712, image size 640×424, AF box (size/center, offset 48-55), focus status (offset 41/42).
-- ChangeAfArea coordinates are sent in full-sensor coordinates; the local calibration factor is JPEG pixels × 8.0.
+- ChangeAfArea coordinates are sent in full-sensor coordinates; the ratio is derived per frame from the LiveView header whole/image sizes (Z50II: 5568×3712 ÷ 640×424 = 8.7 / 8.7547), with no empirical factor. Single-point AF snaps to the nearest AF grid point (measured steps: X 264 / Y 295 in whole coordinates); the AF box is drawn directly from the camera-returned whole coordinates (swap axes when the bitmap is rotated 90° in landscape).
 - 0x2019 (Device_Busy) needs backoff and retry; 0xA00B (Not_LiveView) needs StartLiveView again.
 
 ## Gallery / ObjectInfo

@@ -20,6 +20,7 @@ object PropSpecs {
     val EV = PropSpec(0x5010, PropType.INT16)
     val WHITE_BALANCE = PropSpec(0x5005, PropType.UINT16)
     val AF_AREA_MODE = PropSpec(0xD05D, PropType.UINT16)
+    val EXPOSURE_MODE = PropSpec(0x500E, PropType.UINT16)
 }
 
 /**
@@ -27,6 +28,13 @@ object PropSpecs {
  * 读取 0x1015，写入 0x943C（数据阶段携带 DevicePropValue 数据集）。
  */
 class DevicePropController(private val session: PtpIpSession) {
+    /** 完整属性描述：GetSet 可写标记 + 当前值 + 支持的枚举值（GetDevicePropDesc 0x1014）。 */
+    suspend fun desc(spec: PropSpecs.PropSpec): PtpDataCodec.PropDesc? {
+        val response = session.sendCommand(NkOps.GetDevicePropDesc, listOf(spec.code))
+        if (response.code != NkOps.OK) return null
+        return PtpDataCodec.parsePropDesc(response.data)
+    }
+
     /** 相机实际支持的枚举值（GetDevicePropDesc 0x1014）。 */
     suspend fun supportedValues(spec: PropSpecs.PropSpec): List<Long> {
         val response = session.sendCommand(NkOps.GetDevicePropDesc, listOf(spec.code))

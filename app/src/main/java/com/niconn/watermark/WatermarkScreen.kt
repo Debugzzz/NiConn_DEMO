@@ -4,6 +4,14 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,20 +29,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,16 +53,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.niconn.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.niconn.app.Apple
+import com.niconn.app.Graphite
+import com.niconn.app.GraphiteCard
+import com.niconn.app.GraphiteIconButton
+import com.niconn.app.GraphiteMonoText
+import com.niconn.app.GraphitePrimaryButton
+import com.niconn.app.GraphiteSecondaryButton
+import com.niconn.app.GraphiteSegmented
+import com.niconn.app.GraphiteSwitch
+import com.niconn.app.Motion
+import com.niconn.app.R
+import com.niconn.app.rememberPressScale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -88,65 +103,55 @@ fun WatermarkScreen() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        // 初次进入进入 Idle 提示
+    // 每次重新渲染后轻微闪动一下预览，提示用户画面已更新
+    val previewPulse = remember { Animatable(1f) }
+    LaunchedEffect(rendered) {
+        if (rendered != null) {
+            previewPulse.snapTo(0.6f)
+            previewPulse.animateTo(1f, tween(Motion.MEDIUM, easing = Motion.easeOut))
+        }
     }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Apple.background)
+            .background(Graphite.bg)
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // 顶部大标题
             Text(
                 stringResource(R.string.wm_title),
-                color = Apple.label,
-                fontSize = 34.sp,
+                color = Graphite.text,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+                letterSpacing = (-0.5).sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp),
             )
             Text(
                 stringResource(R.string.wm_subtitle),
-                color = Apple.secondaryLabel,
-                fontSize = 13.sp,
+                color = Graphite.muted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // 版式选择（三段式 iOS 风格）
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WatermarkStyle.entries.forEach { s ->
-                    val selected = style == s
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
-                            .background(if (selected) Apple.blue else Apple.fill)
-                            .clickable { vm.selectStyle(s) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            stringResource(s.labelRes),
-                            color = if (selected) Color.White else Apple.label,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
+            // 版式选择（分段选择器 + 滑动指示块）
+            val styleLabels = WatermarkStyle.entries.map { stringResource(it.labelRes) }
+            GraphiteSegmented(
+                options = WatermarkStyle.entries,
+                selected = style,
+                modifier = Modifier.padding(horizontal = 20.dp),
+                label = { s -> styleLabels[WatermarkStyle.entries.indexOf(s)] },
+                onSelect = { vm.selectStyle(it) },
+            )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             // 图片选择 / 预览区
             val current = rendered ?: null
+            val previewShape = RoundedCornerShape(24.dp)
             when {
                 state is WatermarkState.Loading -> {
                     Box(
@@ -154,11 +159,12 @@ fun WatermarkScreen() {
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .aspectRatio(4f / 3f)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .background(Apple.surface),
+                            .clip(previewShape)
+                            .background(Graphite.surface)
+                            .border(1.dp, Graphite.line, previewShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = Apple.blue, strokeWidth = 2.dp)
+                        CircularProgressIndicator(color = Graphite.accentText, strokeWidth = 2.dp)
                     }
                 }
                 current != null -> {
@@ -166,18 +172,18 @@ fun WatermarkScreen() {
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .background(Apple.surface)
-                            .clickable {
-                                picker.launch(PICK_MIME_TYPES)
-                            }
+                            .clip(previewShape)
+                            .background(Graphite.surface)
+                            .border(1.dp, Graphite.line, previewShape)
+                            .clickable { picker.launch(PICK_MIME_TYPES) }
                     ) {
                         Image(
                             bitmap = current.asImageBitmap(),
                             contentDescription = stringResource(R.string.wm_preview_desc),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(current.width.toFloat() / current.height.toFloat()),
+                                .aspectRatio(current.width.toFloat() / current.height.toFloat())
+                                .graphicsLayer { alpha = previewPulse.value },
                             contentScale = ContentScale.Fit,
                         )
                     }
@@ -188,14 +194,15 @@ fun WatermarkScreen() {
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .aspectRatio(4f / 3f)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .background(Apple.surface),
+                            .clip(previewShape)
+                            .background(Graphite.surface)
+                            .border(1.dp, Graphite.line, previewShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             (state as WatermarkState.Error).message,
-                            color = Apple.red,
-                            fontSize = 14.sp,
+                            color = Graphite.danger,
+                            fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -203,29 +210,41 @@ fun WatermarkScreen() {
                 }
                 else -> {
                     // 空状态：选择照片
+                    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val scale = rememberPressScale(interaction, 0.98f)
                     Column(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .aspectRatio(4f / 3f)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .background(Apple.surface)
-                            .clickable {
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                            .clip(previewShape)
+                            .background(Graphite.surface)
+                            .border(1.dp, Graphite.line, previewShape)
+                            .clickable(interactionSource = interaction, indication = null) {
                                 picker.launch(PICK_MIME_TYPES)
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(
-                            Icons.Filled.AddPhotoAlternate,
-                            contentDescription = null,
-                            tint = Apple.secondaryLabel,
-                            modifier = Modifier.size(44.dp),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.wm_pick), color = Apple.secondaryLabel, fontSize = 14.sp)
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Graphite.accentSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.AddPhotoAlternate,
+                                contentDescription = null,
+                                tint = Graphite.accentText,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(stringResource(R.string.wm_pick), color = Graphite.textDim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(4.dp))
-                        Text("JPG / NEF", color = Apple.secondaryLabel, fontSize = 12.sp)
+                        GraphiteMonoText("JPG / NEF", fontSize = 10, color = Graphite.accentText)
                     }
                 }
             }
@@ -233,36 +252,36 @@ fun WatermarkScreen() {
             // EXIF 信息展示
             exif?.let { e ->
                 if (e.cameraLabel().isNotBlank() || e.paramsLabel().isNotBlank()) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .background(Apple.surface)
-                            .padding(14.dp),
-                    ) {
-                        Text(stringResource(R.string.gallery_info_title), color = Apple.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        if (e.cameraLabel().isNotBlank()) {
-                            InfoRow(stringResource(R.string.info_camera_short), e.cameraLabel())
-                        }
-                        if (!e.lensModel.isNullOrBlank()) {
-                            InfoRow(stringResource(R.string.info_lens), e.lensModel!!)
-                        }
-                        if (!e.focalLength.isNullOrBlank()) {
-                            InfoRow(stringResource(R.string.info_focal), e.focalLength!!)
-                        }
-                        if (!e.fNumber.isNullOrBlank()) {
-                            InfoRow(stringResource(R.string.info_aperture), e.fNumber!!)
-                        }
-                        if (!e.exposureTime.isNullOrBlank()) {
-                            InfoRow(stringResource(R.string.info_shutter), e.exposureTime!!)
-                        }
-                        if (!e.iso.isNullOrBlank()) {
-                            InfoRow("ISO", e.iso!!)
-                        }
-                        if (!e.dateTimeOriginal.isNullOrBlank()) {
-                            InfoRow(stringResource(R.string.info_time), e.dateTimeOriginal!!)
+                    GraphiteCard(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).padding(top = 6.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                stringResource(R.string.gallery_info_title),
+                                color = Graphite.text,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            if (e.cameraLabel().isNotBlank()) {
+                                ExifRow(stringResource(R.string.info_camera_short), e.cameraLabel())
+                            }
+                            if (!e.lensModel.isNullOrBlank()) {
+                                ExifRow(stringResource(R.string.info_lens), e.lensModel!!)
+                            }
+                            if (!e.focalLength.isNullOrBlank()) {
+                                ExifRow(stringResource(R.string.info_focal), e.focalLength!!)
+                            }
+                            if (!e.fNumber.isNullOrBlank()) {
+                                ExifRow(stringResource(R.string.info_aperture), e.fNumber!!)
+                            }
+                            if (!e.exposureTime.isNullOrBlank()) {
+                                ExifRow(stringResource(R.string.info_shutter), e.exposureTime!!)
+                            }
+                            if (!e.iso.isNullOrBlank()) {
+                                ExifRow("ISO", e.iso!!)
+                            }
+                            if (!e.dateTimeOriginal.isNullOrBlank()) {
+                                ExifRow(stringResource(R.string.info_time), e.dateTimeOriginal!!)
+                            }
                         }
                     }
                 }
@@ -270,141 +289,120 @@ fun WatermarkScreen() {
 
             // 参数面板：「显示内容」两个版式共用，版式专属参数另列
             FieldToggles(vm)
-            when (style) {
-                WatermarkStyle.CLASSIC -> ClassicSettings(vm)
-                WatermarkStyle.ART -> ArtSettings(vm)
+            AnimatedContent(
+                targetState = style,
+                transitionSpec = {
+                    (fadeIn(tween(Motion.MEDIUM, easing = Motion.easeOut)) +
+                        slideInVertically(tween(Motion.MEDIUM, easing = Motion.easeOut)) { it / 16 })
+                        .togetherWith(
+                            fadeOut(tween(Motion.FAST, easing = Motion.easeIn)) +
+                                slideOutVertically(tween(Motion.FAST, easing = Motion.easeIn)) { -it / 24 },
+                        )
+                },
+                label = "wmStyleSettings",
+            ) { currentStyle ->
+                when (currentStyle) {
+                    WatermarkStyle.CLASSIC -> ClassicSettings(vm)
+                    WatermarkStyle.ART -> ArtSettings(vm)
+                }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // 保存按钮
+            // 保存按钮 + 重新选图
             if (rendered != null) {
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .background(Apple.blue)
-                            .clickable(enabled = !vm.isRendering) {
-                                scope.launch {
-                                    val bmp = rendered ?: return@launch
-                                    val result = vm.saveResult(context, bmp)
-                                    result.onSuccess { path ->
-                                        // 只显示文件名；完整目录可用下方「打开保存文件夹」查看
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.wm_saved, path.substringAfterLast('/')),
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                    }.onFailure {
-                                        Toast.makeText(context, context.getString(R.string.wm_save_failed, it.message ?: ""), Toast.LENGTH_SHORT).show()
-                                    }
+                    GraphitePrimaryButton(
+                        text = stringResource(R.string.wm_save),
+                        onClick = {
+                            scope.launch {
+                                val bmp = rendered ?: return@launch
+                                val result = vm.saveResult(context, bmp)
+                                result.onSuccess { path ->
+                                    // 只显示文件名；完整目录可用下方「打开保存文件夹」查看
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.wm_saved, path.substringAfterLast('/')),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }.onFailure {
+                                    Toast.makeText(context, context.getString(R.string.wm_save_failed, it.message ?: ""), Toast.LENGTH_SHORT).show()
                                 }
                             }
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Save, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.wm_save), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                        },
+                        icon = Icons.Filled.Save,
+                        enabled = !vm.isRendering,
+                        modifier = Modifier.weight(1f),
+                    )
                     Box(
-                        Modifier
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .background(Apple.fill)
-                            .clickable {
-                                picker.launch(PICK_MIME_TYPES)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(Graphite.buttonShape)
+                            .background(Graphite.surfaceHigh)
+                            .clickable { picker.launch(PICK_MIME_TYPES) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.AddPhotoAlternate, null, tint = Apple.label, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.AddPhotoAlternate, contentDescription = stringResource(R.string.wm_pick), tint = Graphite.text, modifier = Modifier.size(21.dp))
                     }
                 }
             }
 
+            Spacer(Modifier.height(8.dp))
             // 打开保存文件夹：成品在 App 专属外部目录，无存储权限要求。
             // 放在保存按钮之外，未选照片时也能查看之前保存的成品。
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .background(Apple.fill)
-                    .clickable {
-                        if (!WatermarkStorage.openFolder(context)) {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.wm_no_folder_app, WatermarkStorage.displayPath(context)),
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        }
+            GraphiteSecondaryButton(
+                text = stringResource(R.string.wm_open_folder),
+                onClick = {
+                    if (!WatermarkStorage.openFolder(context)) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.wm_no_folder_app, WatermarkStorage.displayPath(context)),
+                            Toast.LENGTH_LONG,
+                        ).show()
                     }
-                    .padding(vertical = 13.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.FolderOpen, null, tint = Apple.blue, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(R.string.wm_open_folder),
-                        color = Apple.blue,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
+                },
+                icon = Icons.Filled.FolderOpen,
+                color = Graphite.accentText,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, color = Apple.secondaryLabel, fontSize = 13.sp, modifier = Modifier.width(56.dp))
-        Text(value, color = Apple.label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+private fun ExifRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, color = Graphite.muted, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+        Text(value, color = Graphite.textDim, fontSize = 12.sp, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 5.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .background(Apple.surface)
-            .padding(14.dp),
-    ) {
-        Text(title, color = Apple.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        content()
+    GraphiteCard(Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Graphite.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
     }
 }
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Apple.label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChecked,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = Apple.blue,
-                checkedThumbColor = Color.White,
-            ),
-        )
+        Text(label, color = Graphite.textDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        GraphiteSwitch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
@@ -419,8 +417,8 @@ private fun SliderRow(
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = Apple.label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text(valueText, color = Apple.secondaryLabel, fontSize = 12.sp)
+            Text(label, color = Graphite.textDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            GraphiteMonoText(valueText, color = Graphite.accentText, fontSize = 11, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value,
@@ -428,8 +426,11 @@ private fun SliderRow(
             valueRange = range,
             steps = ((range.endInclusive - range.start) / step).toInt().coerceAtLeast(0),
             colors = SliderDefaults.colors(
-                thumbColor = Apple.blue,
-                activeTrackColor = Apple.blue,
+                thumbColor = Graphite.accentText,
+                activeTrackColor = Graphite.accentText,
+                inactiveTrackColor = Graphite.surfaceHigh,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
             ),
         )
     }

@@ -11,6 +11,13 @@ enum class FrameRateMode(@androidx.annotation.StringRes val labelRes: Int, val i
     SMOOTH(com.niconn.app.R.string.framerate_smooth, 33),
 }
 
+/** 外观主题：跟随系统 / 浅色 / 深色（默认深色，保持 Matte Graphite 原貌）。 */
+enum class ThemeMode(@androidx.annotation.StringRes val labelRes: Int) {
+    SYSTEM(com.niconn.app.R.string.theme_system),
+    LIGHT(com.niconn.app.R.string.theme_light),
+    DARK(com.niconn.app.R.string.theme_dark),
+}
+
 /** 应用设置：持久化到 SharedPreferences，并以 StateFlow 暴露给 UI。 */
 class AppSettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("niconn_settings", Context.MODE_PRIVATE)
@@ -31,11 +38,12 @@ class AppSettingsStore(context: Context) {
     private val _gridColumns = MutableStateFlow(prefs.getInt(KEY_GRID_COLUMNS, 3))
     val gridColumns: StateFlow<Int> = _gridColumns
 
-    /** 对焦坐标换算系数（相机 Whole 坐标 / 取景位图像素）；0 表示未标定。 */
-    private val _focusFactorX = MutableStateFlow(prefs.getFloat(KEY_FOCUS_FX, 0f))
-    val focusFactorX: StateFlow<Float> = _focusFactorX
-    private val _focusFactorY = MutableStateFlow(prefs.getFloat(KEY_FOCUS_FY, 0f))
-    val focusFactorY: StateFlow<Float> = _focusFactorY
+    private val _themeMode = MutableStateFlow(
+        prefs.getString(KEY_THEME_MODE, null)?.let { name ->
+            ThemeMode.entries.firstOrNull { it.name == name }
+        } ?: ThemeMode.DARK,
+    )
+    val themeMode: StateFlow<ThemeMode> = _themeMode
 
     /** LiveView 轮询间隔（毫秒），供控制器实时读取。 */
     val frameIntervalMs: Long get() = _frameRate.value.intervalMs
@@ -60,13 +68,9 @@ class AppSettingsStore(context: Context) {
         prefs.edit().putInt(KEY_GRID_COLUMNS, columns).apply()
     }
 
-    fun setFocusFactors(x: Float, y: Float) {
-        _focusFactorX.value = x
-        _focusFactorY.value = y
-        prefs.edit()
-            .putFloat(KEY_FOCUS_FX, x)
-            .putFloat(KEY_FOCUS_FY, y)
-            .apply()
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
     }
 
     private companion object {
@@ -74,7 +78,6 @@ class AppSettingsStore(context: Context) {
         const val KEY_DEFAULT_LANDSCAPE = "default_landscape"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         const val KEY_GRID_COLUMNS = "grid_columns"
-        const val KEY_FOCUS_FX = "focus_factor_x"
-        const val KEY_FOCUS_FY = "focus_factor_y"
+        const val KEY_THEME_MODE = "theme_mode"
     }
 }

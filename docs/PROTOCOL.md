@@ -73,7 +73,7 @@
 
 - 数据：LiveViewObject（头部 1024 字节 + JPEG），JPEG 分辨率 640×424。
 - 头部多字节字段为大端：Whole size 5568×3712、图像尺寸 640×424、AF 框（尺寸/中心，偏移 48-55）、对焦状态（偏移 41/42）。
-- ChangeAfArea 坐标按整幅坐标发送，本机校准系数为 JPEG 像素 × 8.0。
+- ChangeAfArea 坐标按整幅坐标发送；换算比例由每帧 LiveView 头部 whole/image 尺寸实时推导（Z50II：5568×3712 ÷ 640×424 = 8.7 / 8.7547），不使用经验系数。单点 AF 会吸附到最近 AF 点网格（实测整幅坐标步进 X 264 / Y 295），AF 框中心按回传的 Whole 坐标直接换算绘制（横屏需按 90° 旋转后的位图宽高互换换算）。
 - 0x2019（Device_Busy）需退避重试；0xA00B（Not_LiveView）需重新 StartLiveView。
 
 ## 相册 / ObjectInfo

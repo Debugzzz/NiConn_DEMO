@@ -2,7 +2,7 @@ package com.niconn.app
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 
 /** 按目标最大边长降采样解码 JPEG，避免大图 OOM。 */
@@ -46,18 +46,33 @@ data class PhotoExif(
     val focal: String?,
     val model: String?,
     val dateTime: String?,
+    val make: String? = null,
+    val lens: String? = null,
 )
 
-/** 从 JPEG/RAW 字节解析拍摄参数（ISO/快门/光圈等都在 EXIF 里，ObjectInfo 没有）。 */
+/**
+ * 从 JPEG/RAW 字节解析拍摄参数（ISO/快门/光圈等都在 EXIF 里，ObjectInfo 没有）。
+ * 使用 androidx ExifInterface：支持 PhotographicSensitivity、LensModel、DateTimeOriginal
+ * 等尼康实际写入的标签（平台版 ExifInterface 读不到这些字段）。
+ */
 fun parseExif(bytes: ByteArray): PhotoExif? = try {
     val exif = ExifInterface(ByteArrayInputStream(bytes))
+    fun attr(vararg tags: String): String? = tags.firstNotNullOfOrNull { tag ->
+        exif.getAttribute(tag)?.trim()?.trimEnd('\u0000')?.trim()?.takeIf { it.isNotEmpty() }
+    }
     PhotoExif(
-        iso = exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS),
-        exposure = exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME),
-        fNumber = exif.getAttribute(ExifInterface.TAG_F_NUMBER),
-        focal = exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH),
-        model = exif.getAttribute(ExifInterface.TAG_MODEL),
-        dateTime = exif.getAttribute(ExifInterface.TAG_DATETIME),
+        iso = attr(
+            ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+            ExifInterface.TAG_ISO_SPEED_RATINGS,
+            ExifInterface.TAG_ISO_SPEED,
+        ),
+        exposure = attr(ExifInterface.TAG_EXPOSURE_TIME),
+        fNumber = attr(ExifInterface.TAG_F_NUMBER),
+        focal = attr(ExifInterface.TAG_FOCAL_LENGTH),
+        model = attr(ExifInterface.TAG_MODEL),
+        dateTime = attr(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME),
+        make = attr(ExifInterface.TAG_MAKE),
+        lens = attr(ExifInterface.TAG_LENS_MODEL),
     )
 } catch (e: Exception) {
     null
