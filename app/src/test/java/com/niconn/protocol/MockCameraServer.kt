@@ -1,6 +1,7 @@
 package com.niconn.protocol
 
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
@@ -26,27 +27,61 @@ class MockCameraServer(
     private val fhdBytes: ByteArray? = MOCK_JPEG,
     /** 是否允许 ChangeApplicationMode / GetPartialObjectHighSpeed。 */
     private val allowHighSpeed: Boolean = true,
+    /** 是否允许 GetPartialObjectEx；false 时回 0x200A 以测试旧 GetPartialObject 回退。 */
+    private val allowPartialObjectEx: Boolean = true,
+    /** 是否允许 GetVendorStorageIDs；false 时测试回退标准 GetStorageIDs。 */
+    private val allowVendorStorageIds: Boolean = true,
+    /** 相机可用的 StorageID 列表（空列表模拟未插卡，0x00010000 为占位）。 */
+    private val storageIds: List<Int> = listOf(0x00010001),
+    private val storageInfo: ByteArray = MOCK_STORAGE_INFO,
+    private val batteryPercent: Int = 100,
+    private val lensSort: Int = 1,
+    private val lensId: Int = 11,
+    private val photoCount: Long = 1428,
+    /** 是否允许 GetNumObjects；false 时回 0x200A 以测试句柄计数回退。 */
+    private val allowGetNumObjects: Boolean = true,
 ) : AutoCloseable {
-    private val server = ServerSocket(listenPort)
+    // 显式绑定 IPv4 回环：macOS 上 wildcard ServerSocket(0) 偶发 accept 收不到 127.0.0.1 连接。
+    private val server = ServerSocket(listenPort, 50, InetAddress.getByName("127.0.0.1"))
     private val executor = Executors.newCachedThreadPool()
     private val handshakes = java.util.concurrent.ConcurrentLinkedQueue<CameraHandshake>()
     private val clientSockets = java.util.concurrent.ConcurrentLinkedQueue<Socket>()
+    private val acceptStarted = java.util.concurrent.CountDownLatch(1)
+    private val acceptThread = Thread({
+        acceptStarted.countDown()
+        while (!server.isClosed) {
+            try {
+                val socket = server.accept()
+                clientSockets += socket
+                executor.submit {
+                    try {
+                        handle(socket)
+                    } catch (e: Throwable) {
+                        if (!server.isClosed) {
+                            System.err.println("MockCameraServer handler failed: $e")
+                            e.printStackTrace()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (!server.isClosed) {
+                    System.err.println("MockCameraServer accept loop failed: $e")
+                    e.printStackTrace()
+                }
+                break
+            }
+        }
+    }, "MockCameraServer-accept-${server.localPort}").apply {
+        isDaemon = true
+        start()
+    }
 
     val port: Int
         get() = server.localPort
 
     init {
-        executor.submit {
-            while (!server.isClosed) {
-                try {
-                    val socket = server.accept()
-                    clientSockets += socket
-                    executor.submit { handle(socket) }
-                } catch (_: Exception) {
-                    break
-                }
-            }
-        }
+        // 确保 accept 线程就绪后再把端口交给测试。
+        acceptStarted.await(2, TimeUnit.SECONDS)
     }
 
     fun awaitConnection(timeoutMs: Long): CameraHandshake {
@@ -147,19 +182,23 @@ class MockCameraServer(
                                 }
                             }
                             NkOps.GetPartialObjectEx -> {
-                                val handle = request.params.getOrNull(0) ?: 0
-                                val offset = u32(request.params.getOrNull(1) ?: 0) +
-                                    (u32(request.params.getOrNull(2) ?: 0) shl 32)
-                                val maxSize = u32(request.params.getOrNull(3) ?: 0) +
-                                    (u32(request.params.getOrNull(4) ?: 0) shl 32)
-                                val bytes = bytesFor(handle)
-                                if (offset >= bytes.size) {
-                                    responseParams = listOf(0L, 0L)
+                                if (!allowPartialObjectEx) {
+                                    responseCode = NkOps.DEVICE_PROP_NOT_SUPPORTED
                                 } else {
-                                    val take = minOf(maxSize, (bytes.size - offset)).toInt()
-                                    val slice = bytes.copyOfRange(offset.toInt(), offset.toInt() + take)
-                                    writeData(s, slice)
-                                    responseParams = listOf(take.toLong(), 0L)
+                                    val handle = request.params.getOrNull(0) ?: 0
+                                    val offset = u32(request.params.getOrNull(1) ?: 0) +
+                                        (u32(request.params.getOrNull(2) ?: 0) shl 32)
+                                    val maxSize = u32(request.params.getOrNull(3) ?: 0) +
+                                        (u32(request.params.getOrNull(4) ?: 0) shl 32)
+                                    val bytes = bytesFor(handle)
+                                    if (offset >= bytes.size) {
+                                        responseParams = listOf(0L, 0L)
+                                    } else {
+                                        val take = minOf(maxSize, (bytes.size - offset)).toInt()
+                                        val slice = bytes.copyOfRange(offset.toInt(), offset.toInt() + take)
+                                        writeData(s, slice)
+                                        responseParams = listOf(take.toLong(), 0L)
+                                    }
                                 }
                             }
                             NkOps.GetPartialObject -> {
@@ -176,8 +215,33 @@ class MockCameraServer(
                                     responseParams = listOf(take.toLong())
                                 }
                             }
+                            NkOps.GetNumObjects -> {
+                                if (allowGetNumObjects) {
+                                    responseParams = listOf(photoCount)
+                                } else {
+                                    responseCode = NkOps.DEVICE_PROP_NOT_SUPPORTED
+                                }
+                            }
                             NkOps.GetDeviceInfo -> {
-                                writeData(s, byteArrayOf(0x01, 0, 0, 0) + byteArrayOf(0x6e, 0, 0x22, 0))
+                                writeData(s, MOCK_DEVICE_INFO)
+                            }
+                            NkOps.GetVendorStorageIDs -> {
+                                if (allowVendorStorageIds) {
+                                    writeData(s, encodeIntArray(storageIds))
+                                } else {
+                                    responseCode = NkOps.DEVICE_PROP_NOT_SUPPORTED
+                                }
+                            }
+                            NkOps.GetStorageIDs -> {
+                                writeData(s, encodeIntArray(storageIds))
+                            }
+                            NkOps.GetStorageInfo -> {
+                                val storageId = request.params.firstOrNull() ?: 0
+                                if (storageId in storageIds) {
+                                    writeData(s, storageInfo)
+                                } else {
+                                    responseCode = 0x2013 // Store_Not_Available
+                                }
                             }
                             NkOps.VENDOR_952B -> {
                                 writeData(s, "0400000005000707".hexToByteArray())
@@ -196,6 +260,12 @@ class MockCameraServer(
                             NkOps.GetDevicePropValue -> {
                                 val code = request.params.firstOrNull() ?: 0
                                 val value = when (code) {
+                                    0x5001 -> byteArrayOf(batteryPercent.toByte())
+                                    0xD0E0 -> byteArrayOf(
+                                        (lensId and 0xFF).toByte(),
+                                        ((lensId shr 8) and 0xFF).toByte(),
+                                    )
+                                    0xD0E1 -> byteArrayOf(lensSort.toByte())
                                     0x500F -> byteArrayOf(0x64, 0x00)
                                     0x500D -> byteArrayOf(0x10, 0x27, 0, 0)
                                     0x5007 -> byteArrayOf(0x20, 0x03)
@@ -354,6 +424,7 @@ class MockCameraServer(
 
     override fun close() {
         server.close()
+        acceptThread.join(1_000)
         clientSockets.forEach { runCatching { it.close() } }
         clientSockets.clear()
         executor.shutdownNow()
@@ -365,6 +436,83 @@ class MockCameraServer(
             0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(),
             0xFF.toByte(), 0xD9.toByte(),
         )
+
+        val MOCK_STORAGE_INFO: ByteArray = buildStorageInfo(
+            maxCapacity = 256L * 1024 * 1024 * 1024,
+            freeSpace = 128L * 1024 * 1024 * 1024,
+            freeImages = 12345,
+            volumeLabel = "NIKON Z50II",
+        )
+
+        val MOCK_DEVICE_INFO: ByteArray = buildDeviceInfo()
+
+        fun buildDeviceInfo(
+            manufacturer: String = "Nikon Corporation",
+            model: String = "Z50_2",
+            version: String = "V1.04",
+            serial: String = "00000000000000000000000008095684",
+        ): ByteArray {
+            val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(0x64) // StandardVersion
+                .putInt(-1) // VendorExtensionID
+                .putShort(0x6e) // VendorExtensionVersion
+                .array()
+            val functionalMode = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(0)
+                .array()
+            return header +
+                ptpString("Microsoft.com/DeviceServices: 1.0") +
+                functionalMode +
+                u16Array(listOf(0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1014, 0x1015, 0x101B, 0x9431)) +
+                u16Array(emptyList()) +
+                u16Array(listOf(0x5001, 0x5007, 0x500D, 0x500F, 0xD0E0, 0xD0E1)) +
+                u16Array(emptyList()) +
+                u16Array(emptyList()) +
+                ptpString(manufacturer) +
+                ptpString(model) +
+                ptpString(version) +
+                ptpString(serial)
+        }
+
+        fun buildStorageInfo(
+            maxCapacity: Long,
+            freeSpace: Long,
+            freeImages: Int,
+            accessCapability: Int = 2,
+            volumeLabel: String = "",
+        ): ByteArray {
+            val head = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(4) // StorageType: Removable RAM
+                .putShort(3) // FilesystemType
+                .putShort(accessCapability.toShort())
+                .putLong(maxCapacity)
+                .putLong(freeSpace)
+                .putInt(freeImages)
+                .array()
+            return head + byteArrayOf(0) + ptpString(volumeLabel)
+        }
+
+        private fun u16Array(values: List<Int>): ByteArray {
+            val buffer = ByteBuffer.allocate(4 + values.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            buffer.putInt(values.size)
+            values.forEach { buffer.putShort(it.toShort()) }
+            return buffer.array()
+        }
+
+        private fun encodeIntArray(values: List<Int>): ByteArray {
+            val buffer = ByteBuffer.allocate(4 + values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            buffer.putInt(values.size)
+            values.forEach { buffer.putInt(it) }
+            return buffer.array()
+        }
+
+        private fun ptpString(value: String): ByteArray {
+            if (value.isEmpty()) return byteArrayOf(0)
+            val text = value.toByteArray(Charsets.UTF_16LE)
+            return byteArrayOf((value.length + 1).toByte()) +
+                text +
+                byteArrayOf(0, 0)
+        }
 
         private fun putValue(buffer: ByteBuffer, dts: Int, value: Long) {
             if (dts == 2) buffer.putShort(value.toShort()) else buffer.putInt(value.toInt())

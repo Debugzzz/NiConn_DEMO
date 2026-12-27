@@ -16,7 +16,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +45,10 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.SdCard
+import androidx.compose.material.icons.outlined.ShutterSpeed
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,19 +61,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.niconn.discovery.CameraInfo
+import com.niconn.service.CameraDetails
 import com.niconn.service.ConnectionState
 
 @Composable
@@ -163,13 +178,7 @@ fun ConnectionScreen(viewModel: ConnectionViewModel, onOpenSettings: () -> Unit 
                         ConnectingCard(current.target.instanceName)
                     }
                     is ConnectionState.Session -> {
-                        ConnectedCard(current)
-                        GraphiteSecondaryButton(
-                            text = stringResource(R.string.conn_disconnect),
-                            onClick = viewModel::disconnect,
-                            color = Graphite.danger,
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                        )
+                        ConnectedCameraView(current, onDisconnect = viewModel::disconnect)
                     }
                     is ConnectionState.PairingComplete -> {
                         PairingCard(
@@ -485,71 +494,431 @@ private fun ConnectingCard(targetName: String) {
     }
 }
 
-/** 已连接卡片：状态点 + 设备信息行。 */
+/**
+ * 已连接主视觉（极简相机连接页风格）：
+ * 产品图 → 大号型号 → 固件 → Wi-Fi / 连接状态 + 断开 → 快门次数 / 电量 → SD 卡 → 镜头型号。
+ */
 @Composable
-private fun ConnectedCard(current: ConnectionState.Session) {
-    GraphiteCard(Modifier.padding(horizontal = 20.dp)) {
-        Column {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Graphite.accentSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Graphite.ok, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PulsingDot(color = Graphite.ok, size = 7)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.conn_connected),
-                            color = Graphite.ok,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Text(
-                        current.camera.instanceName,
-                        color = Graphite.muted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 3.dp),
+private fun ConnectedCameraView(current: ConnectionState.Session, onDisconnect: () -> Unit) {
+    val details = current.details
+    val loadingText = stringResource(R.string.conn_info_loading)
+    val unavailable = stringResource(R.string.conn_info_unavailable)
+    val heroModel = formatHeroModel(details.model ?: current.camera.instanceName)
+        ?: current.camera.instanceName
+    val firmwareText = formatFirmwareVersion(details.firmwareVersion)
+        ?: if (details.loading) loadingText else "Ver. $unavailable"
+    val lensText = when {
+        !details.lensModel.isNullOrBlank() -> details.lensModel
+        details.loading -> loadingText
+        details.lensMounted == false -> stringResource(R.string.conn_info_lens_none)
+        else -> stringResource(R.string.conn_info_lens_unknown)
+    }
+    val shutterText = details.shutterCount
+        ?.let { stringResource(R.string.conn_info_shutter_value, formatCount(it)) }
+        ?: if (details.loading) loadingText else unavailable
+    val batteryText = details.batteryPercent?.let { "$it%" }
+        ?: if (details.loading) loadingText else unavailable
+    val lensLabel = stringResource(R.string.conn_info_lens)
+    val lensLabelColor = Graphite.muted
+    val lensValueColor = Graphite.text
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CameraHeroImage(
+            modelName = heroModel,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(216.dp),
+        )
+
+        Text(
+            text = heroModel,
+            color = Graphite.text,
+            fontSize = 38.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.8).sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Text(
+            text = firmwareText,
+            color = Graphite.muted,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = 0.3.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+
+        Icon(
+            imageVector = Icons.Outlined.Wifi,
+            contentDescription = null,
+            tint = Graphite.text,
+            modifier = Modifier
+                .padding(top = 16.dp)
+                .size(27.dp),
+        )
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.conn_via_hotspot),
+                color = Graphite.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val interaction = remember { MutableInteractionSource() }
+            val scale = rememberPressScale(interaction, 0.94f)
+            Spacer(Modifier.width(2.dp))
+            Text(
+                text = stringResource(R.string.conn_disconnect_short),
+                color = Graphite.danger,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(interactionSource = interaction, indication = null, onClick = onDisconnect)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier.padding(top = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            HeroStat(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.ShutterSpeed,
+                        contentDescription = null,
+                        tint = Graphite.text,
+                        modifier = Modifier.size(26.dp),
                     )
-                }
+                },
+                text = shutterText,
+            )
+            Spacer(Modifier.width(30.dp))
+            HeroStat(
+                icon = {
+                    BatteryGlyph(
+                        percent = details.batteryPercent,
+                        color = Graphite.text,
+                        modifier = Modifier.size(29.dp, 16.dp),
+                    )
+                },
+                text = batteryText,
+            )
+        }
+        if (!details.loading && details.shutterCount == null) {
+            Text(
+                text = stringResource(R.string.conn_info_shutter_hint),
+                color = Graphite.muted,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SdCardHero(details = details, loadingText = loadingText, unavailable = unavailable)
+
+        Spacer(Modifier.height(42.dp))
+        LensHero(
+            label = lensLabel,
+            value = lensText,
+            labelColor = lensLabelColor,
+            valueColor = lensValueColor,
+        )
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+/**
+ * 相机主视觉：已收录的 EXPEED 7 机型显示对应 Nikon 官方正面产品图（去白底、裁切并压缩为透明 WebP）；
+ * 未收录机型显示通用相机占位图，避免误用其它机型的图片。
+ */
+@Composable
+private fun CameraHeroImage(modelName: String, modifier: Modifier = Modifier) {
+    val palette = LocalGraphite.current
+    val imageRes = CameraProductImages.drawableFor(modelName)
+
+    if (imageRes == null) {
+        // 未内置官方图的机型：通用相机占位图，实际型号由下方大标题展示
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(164.dp)
+                    .clip(CircleShape)
+                    .background(Graphite.surface)
+                    .border(1.dp, Graphite.line, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CameraAlt,
+                    contentDescription = stringResource(R.string.conn_camera_image_desc, modelName),
+                    tint = Graphite.text.copy(alpha = 0.55f),
+                    modifier = Modifier.size(84.dp),
+                )
             }
-            GraphiteDivider(startInset = 16)
-            InfoRow(stringResource(R.string.conn_model_serial), current.info.modelSerial)
-            GraphiteDivider(startInset = 16)
-            InfoRow("GUID", current.info.guid)
+        }
+        return
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            if (palette.isDark) {
+                val radius = minOf(size.width, size.height) / 2f * 0.95f
+                val center = Offset(cx, size.height * 0.5f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFE0A030).copy(alpha = 0.16f), Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            } else {
+                val cy = size.height * 0.945f
+                val rx = size.width * 0.33f
+                drawOval(
+                    Color.Black.copy(alpha = 0.035f),
+                    Offset(cx - rx * 1.15f, cy - size.height * 0.030f),
+                    Size(rx * 2.3f, size.height * 0.060f),
+                )
+                drawOval(
+                    Color.Black.copy(alpha = 0.05f),
+                    Offset(cx - rx * 0.95f, cy - size.height * 0.020f),
+                    Size(rx * 1.9f, size.height * 0.040f),
+                )
+                drawOval(
+                    Color.Black.copy(alpha = 0.07f),
+                    Offset(cx - rx * 0.72f, cy - size.height * 0.013f),
+                    Size(rx * 1.44f, size.height * 0.026f),
+                )
+            }
+        }
+        Image(
+            painter = painterResource(imageRes),
+            contentDescription = stringResource(R.string.conn_camera_image_desc, modelName),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 8.dp),
+        )
+    }
+}
+
+/** 镜头型号：短名称按参考图同行居中，长名称改为上下两行避免在 f/ 处生硬断行。 */
+@Composable
+private fun LensHero(
+    label: String,
+    value: String,
+    labelColor: Color,
+    valueColor: Color,
+) {
+    if (value.length > 26) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = label,
+                color = labelColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.2.sp,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = value,
+                color = valueColor,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 22.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    } else {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(color = labelColor, fontWeight = FontWeight.Normal)) {
+                    append(label)
+                }
+                append("   ")
+                withStyle(SpanStyle(color = valueColor, fontWeight = FontWeight.Medium)) {
+                    append(value)
+                }
+            },
+            fontSize = 16.sp,
+            lineHeight = 23.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** 横向电池轮廓图标：外框 + 按电量填充的实心条（无电量时仅空心）。 */
+@Composable
+private fun BatteryGlyph(percent: Int?, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = h * 0.12f
+        val bodyLeft = w * 0.05f
+        val bodyTop = h * 0.15f
+        val bodyW = w * 0.78f
+        val bodyH = h * 0.70f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = Size(bodyW, bodyH),
+            cornerRadius = CornerRadius(h * 0.20f),
+            style = Stroke(width = stroke),
+        )
+        // 正极帽
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyLeft + bodyW + stroke * 0.55f, h * 0.36f),
+            size = Size(w * 0.085f, h * 0.28f),
+            cornerRadius = CornerRadius(h * 0.06f),
+        )
+        val fraction = ((percent ?: 0).coerceIn(0, 100)) / 100f
+        if (fraction > 0f) {
+            val pad = stroke * 1.55f
+            val maxW = bodyW - pad * 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(bodyLeft + pad, bodyTop + pad),
+                size = Size(maxW * fraction, bodyH - pad * 2f),
+                cornerRadius = CornerRadius(h * 0.08f),
+            )
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = Graphite.muted, fontSize = 12.sp, modifier = Modifier.width(100.dp))
+private fun HeroStat(icon: @Composable () -> Unit, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        icon()
+        Spacer(Modifier.width(7.dp))
         Text(
-            value,
+            text = text,
             color = Graphite.text,
-            fontSize = 12.5.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
-            textAlign = TextAlign.End,
             maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun SdCardHero(
+    details: CameraDetails,
+    loadingText: String,
+    unavailable: String,
+) {
+    val cards = details.storageCards
+    if (cards.isEmpty()) {
+        val sdText = when {
+            details.loading || !details.storageLoaded -> loadingText
+            details.storageFailed -> unavailable
+            else -> stringResource(R.string.conn_info_storage_empty)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.SdCard,
+                contentDescription = null,
+                tint = Graphite.text,
+                modifier = Modifier.size(25.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("SD", color = Graphite.muted, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
+            Text(sdText, color = Graphite.text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
+
+    cards.forEachIndexed { index, card ->
+        if (index > 0) Spacer(Modifier.height(12.dp))
+        val label = if (cards.size > 1) "SD ${index + 1}" else "SD"
+        val countText = card.photoCount?.let {
+            stringResource(R.string.conn_hero_sd_count, formatCount(it))
+        } ?: unavailable
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.SdCard,
+                    contentDescription = null,
+                    tint = Graphite.text,
+                    modifier = Modifier.size(25.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(label, color = Graphite.muted, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(8.dp))
+                Text(countText, color = Graphite.text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            }
+            val capacity = stringResource(
+                R.string.conn_info_storage_detail,
+                formatStorageBytes(card.usedBytes),
+                formatStorageBytes(card.maxCapacityBytes),
+            )
+            val detail = if (card.locked) {
+                capacity + " · " + stringResource(R.string.conn_info_storage_locked)
+            } else {
+                capacity
+            }
+            Text(
+                text = detail,
+                color = Graphite.muted,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+            val fraction = if (card.maxCapacityBytes > 0L) {
+                (card.usedBytes.toDouble() / card.maxCapacityBytes.toDouble())
+                    .toFloat()
+                    .coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val barColor = when {
+                card.locked -> Graphite.muted
+                fraction >= 0.9f -> Graphite.danger
+                fraction >= 0.75f -> Graphite.accentText
+                else -> Graphite.text.copy(alpha = 0.55f)
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .width(128.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Graphite.track),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(barColor),
+                )
+            }
+        }
     }
 }
 

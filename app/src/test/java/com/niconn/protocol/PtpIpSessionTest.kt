@@ -83,6 +83,10 @@ class PtpIpSessionTest {
                 )
                 assertEquals(null, info.pairingCode)
                 assertEquals("Z50_2_8095684", info.modelSerial)
+                assertEquals("Z50_2", info.deviceInfo?.model)
+                assertEquals("V1.04", info.deviceInfo?.deviceVersion)
+                assertEquals("Nikon Corporation", info.deviceInfo?.manufacturer)
+                assertEquals("00000000000000000000000008095684", info.deviceInfo?.serialNumber)
 
                 val response = session.sendCommand(
                     CommandRequest(2, NkOps.DeviceReady, 5, emptyList()),

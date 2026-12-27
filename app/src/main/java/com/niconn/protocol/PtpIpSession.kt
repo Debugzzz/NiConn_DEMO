@@ -18,6 +18,8 @@ data class SessionInfo(
     val modelSerial: String,
     val sessionId: Int,
     val pairingCode: String? = null,
+    /** GetDeviceInfo 返回的型号 / 固件 / 序列号；旧相机或测试骨架可能为空。 */
+    val deviceInfo: PtpDataCodec.DeviceInfoData? = null,
 )
 
 /** 流式命令结果：响应头 + 已写入 sink 的净数据字节数（type 10/12 去掉 4 字节 session 前缀）。 */
@@ -110,15 +112,21 @@ open class PtpIpSession(
             val sessionId = info.sessionId
             // SnapBridge 实测顺序：Init ACK 后先建事件通道（type3→type4），再发命令。
             runStep("事件通道") { openEventChannel(host, port, sessionId) }
+            var deviceInfo: PtpDataCodec.DeviceInfoData? = null
             runStep("GetDeviceInfo") {
-                sendAndReadResponse(CommandRequest(sessionId, NkOps.GetDeviceInfo, nextTxn(), emptyList()))
+                val response = sendAndReadResponse(
+                    CommandRequest(sessionId, NkOps.GetDeviceInfo, nextTxn(), emptyList()),
+                )
+                if (response.code == NkOps.OK) {
+                    deviceInfo = PtpDataCodec.parseDeviceInfo(response.data)
+                }
             }
             if (!pairingPhase) {
                 // 已配对后的重连：Init→事件通道→GetDeviceInfo→OpenSession，跳过配对码。
                 runStep("OpenSession") {
                     sendAndReadResponse(CommandRequest(sessionId, NkOps.OpenSession, nextTxn(), listOf(2)))
                 }
-                return@withContext info.copy(pairingCode = null)
+                return@withContext info.copy(pairingCode = null, deviceInfo = deviceInfo)
             }
             runStep("OpenSession") {
                 sendAndReadResponse(CommandRequest(sessionId, NkOps.OpenSession, nextTxn(), listOf(2)))
@@ -135,7 +143,7 @@ open class PtpIpSession(
                 // 这里静默关闭即可，不当作错误。
                 closeQuietly()
             }
-            info.copy(pairingCode = code)
+            info.copy(pairingCode = code, deviceInfo = deviceInfo)
         }
 
     open suspend fun sendCommand(request: CommandRequest): CommandResponse =

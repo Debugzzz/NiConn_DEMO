@@ -4,6 +4,31 @@ package com.niconn.protocol
  * PTP/IP 响应数据解析工具。
  */
 object PtpDataCodec {
+    /** DeviceInfo 数据集（规范 9.1；GetDeviceInfo 0x1001 响应数据）。 */
+    data class DeviceInfoData(
+        val manufacturer: String? = null,
+        val model: String? = null,
+        val deviceVersion: String? = null,
+        val serialNumber: String? = null,
+        val operationsSupported: List<Int> = emptyList(),
+        val devicePropertiesSupported: List<Int> = emptyList(),
+    )
+
+    /** StorageInfo 数据集（规范 9.2；GetStorageInfo 0x1005 响应数据）。 */
+    data class StorageInfoData(
+        val storageType: Int,
+        val filesystemType: Int,
+        val accessCapability: Int,
+        val maxCapacity: Long,
+        val freeSpaceInBytes: Long,
+        val freeSpaceInImages: Long,
+        val storageDescription: String?,
+        val volumeLabel: String?,
+    ) {
+        /** AccessCapability=1 表示存储卡已锁定（只读且不可删除）。 */
+        val locked: Boolean get() = accessCapability == 1
+    }
+
     /** ObjectInfo 数据集（规范 9.3；Z50II 实测多字节字段为大端）。 */
     data class ObjectInfoData(
         val format: Int,
@@ -79,6 +104,71 @@ object PtpDataCodec {
         val displayCenterX = bigEndianUShort(data, 24)
         val displayCenterY = bigEndianUShort(data, 26)
         return LiveViewInfo(wholeWidth, wholeHeight, imageWidth, imageHeight, displayWidth, displayHeight, displayCenterX, displayCenterY)
+    }
+
+    /**
+     * 解析 DeviceInfo 数据集（规范 9.1）：
+     * 头部定长字段 + 5 个 UINT16 数组（Ops/Events/Props/CaptureFormats/ImageFormats）
+     * + 4 个 PTP 字符串（Manufacturer/Model/DeviceVersion/SerialNumber）。
+     * 全部多字节字段为小端；Z50II 抓包实测数组元素为 2 字节。
+     */
+    fun parseDeviceInfo(data: ByteArray): DeviceInfoData? {
+        if (data.size < 12) return null
+        val c = Cursor(data)
+        c.u16() ?: return null // StandardVersion
+        c.u32() ?: return null // VendorExtensionID
+        c.u16() ?: return null // VendorExtensionVersion
+        c.ptpString() ?: return null // VendorExtensionDesc
+        c.u16() ?: return null // FunctionalMode
+        val operations = c.u16Array() ?: return null
+        c.u16Array() ?: return null // EventsSupported
+        val properties = c.u16Array() ?: return null
+        c.u16Array() ?: return null // CaptureFormats
+        c.u16Array() ?: return null // ImageFormats
+        val manufacturer = c.ptpString() ?: return null
+        val model = c.ptpString() ?: return null
+        val version = c.ptpString() ?: return null
+        val serial = c.ptpString() ?: return null
+        return DeviceInfoData(
+            manufacturer = manufacturer.trim().takeIf { it.isNotEmpty() },
+            model = model.trim().takeIf { it.isNotEmpty() },
+            deviceVersion = version.trim().takeIf { it.isNotEmpty() },
+            serialNumber = serial.trim().takeIf { it.isNotEmpty() },
+            operationsSupported = operations,
+            devicePropertiesSupported = properties,
+        )
+    }
+
+    /** GetStorageIDs / GetVendorStorageIDs 响应：NumElement(4LE) + StorageID[](4LE)。 */
+    fun parseStorageIds(data: ByteArray): List<Int> = parseObjectHandles(data)
+
+    /**
+     * 解析 StorageInfo 数据集（规范 9.2，小端）：
+     * StorageType(2) + FilesystemType(2) + AccessCapability(2) +
+     * MaxCapacity(8) + FreeSpaceInBytes(8) + FreeSpaceInImages(4) +
+     * StorageDescription(PTP String，空为 0x00) + VolumeLabel(PTP String)。
+     */
+    fun parseStorageInfo(data: ByteArray): StorageInfoData? {
+        if (data.size < 27) return null
+        val c = Cursor(data)
+        val storageType = c.u16() ?: return null
+        val filesystemType = c.u16() ?: return null
+        val accessCapability = c.u16() ?: return null
+        val maxCapacity = c.u64() ?: return null
+        val freeSpace = c.u64() ?: return null
+        val freeImages = c.u32() ?: return null
+        val description = c.ptpString() ?: return null
+        val volume = if (c.remaining > 0) c.ptpString() ?: return null else ""
+        return StorageInfoData(
+            storageType = storageType,
+            filesystemType = filesystemType,
+            accessCapability = accessCapability,
+            maxCapacity = maxCapacity,
+            freeSpaceInBytes = freeSpace,
+            freeSpaceInImages = freeImages,
+            storageDescription = description.trim().takeIf { it.isNotEmpty() },
+            volumeLabel = volume.trim().takeIf { it.isNotEmpty() },
+        )
     }
 
     /** GetObjectHandles 响应：NumElement(4LE) + ObjectHandle[NumElement](4LE)。 */
@@ -245,4 +335,58 @@ object PtpDataCodec {
             ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
             ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
             ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
+    /** 解析 PTP 数据集用的顺序小端游标；越界返回 null。 */
+    private class Cursor(private val data: ByteArray) {
+        var pos = 0
+        val remaining: Int get() = data.size - pos
+
+        fun u16(): Int? {
+            if (remaining < 2) return null
+            val v = (data[pos].toInt() and 0xFF) or ((data[pos + 1].toInt() and 0xFF) shl 8)
+            pos += 2
+            return v
+        }
+
+        fun u32(): Long? {
+            if (remaining < 4) return null
+            var v = 0L
+            for (i in 0 until 4) v = v or ((data[pos + i].toLong() and 0xFF) shl (8 * i))
+            pos += 4
+            return v
+        }
+
+        fun u64(): Long? {
+            if (remaining < 8) return null
+            var v = 0L
+            for (i in 0 until 8) {
+                v = v or ((data[pos + i].toLong() and 0xFF) shl (8 * i))
+            }
+            pos += 8
+            return v
+        }
+
+        /** UINT32 count 后跟 count 个 UINT16（DeviceInfo 的数组字段）。 */
+        fun u16Array(): List<Int>? {
+            val count = u32() ?: return null
+            if (count < 0 || count > 100_000L) return null
+            val n = count.toInt()
+            if (remaining < n * 2) return null
+            val out = ArrayList<Int>(n)
+            repeat(n) { out += u16() ?: return null }
+            return out
+        }
+
+        /** PTP String：长度字节（含结尾 NUL 的字符数）+ UTF-16LE；长度 0 表示空串。 */
+        fun ptpString(): String? {
+            if (remaining < 1) return null
+            val chars = data[pos++].toInt() and 0xFF
+            if (chars == 0) return ""
+            val bytes = chars * 2
+            if (remaining < bytes) return null
+            val text = String(data, pos, bytes, Charsets.UTF_16LE).trimEnd('\u0000')
+            pos += bytes
+            return text
+        }
+    }
 }

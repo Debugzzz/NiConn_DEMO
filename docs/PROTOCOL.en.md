@@ -64,8 +64,18 @@
 
 `type6 request → type9 Start Data(session+length8) → type12 End Data(session+data) → type7 response`.
 
+## Camera Info After Connecting
+
+- **Model / firmware / serial**: DeviceInfo dataset (spec 9.1) from GetDeviceInfo (0x1001): Model (`Z50_2` shown as `Nikon Z50II`), DeviceVersion, SerialNumber; purely numeric serials have their fixed zero padding trimmed.
+- **Battery**: GetDevicePropValue 0x5001 (UINT8, 1–100).
+- **Lens**: LensSort 0xD0E1 (UINT8, 0 = not mounted) and LensID 0xD0E0 (UINT16 Z-mount lens ID, e.g. 11 = NIKKOR Z DX 16-50mm f/3.5-6.3 VR); unknown IDs fall back to the latest photo's EXIF LensModel (0xA434).
+- **SD card**: GetVendorStorageIDs 0x9209 (fallback GetStorageIDs 0x1004) → GetStorageInfo 0x1005: MaxCapacity(8LE), FreeSpaceInBytes(8LE), AccessCapability (1 = card locked) and VolumeLabel; 0x00010000 is treated as no card. The current photo count comes from GetNumObjects 0x1006 (params `StorageID, 0xFFFFFFFF, 0`: all image formats, all directories; result in response parameters, falling back to distinct JPEG/NEF/HEIF GetObjectHandles counts). The UI progress bar shows used capacity / total capacity.
+- **Shutter count**: not exposed as an MTP property. Only the first 256 KB of the latest JPEG/NEF is read (GetPartialObjectEx 0x9431, fallback GetPartialObject 0x101B) and parsed through Exif IFD → Nikon MakerNote (Type 3 nested TIFF) tag 0x00A7 (ShutterCount, falling back to 0x0037 MechanicalShutterCount); shows `—` when the card has no photos.
+
 ## Device Properties
 
+- Battery: 0x5001 (UINT8, percentage)
+- Lens: 0xD0E0 LensID (UINT16), 0xD0E1 LensSort (UINT8)
 - ISO: 0x500F (UINT16, value is the ISO)
 - Shutter: 0x500D (UINT32, 1/10000s)
 - Aperture: 0x5007 (UINT16, aperture×100)

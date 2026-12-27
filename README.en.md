@@ -13,6 +13,7 @@ It uses the camera's "Connect to Smart Device" menu in STA mode (the camera join
 ## Features
 
 - **Connection wizard**: three-step guide (phone hotspot → camera STA pairing → discover & connect), automatic pairing-code confirmation, last-camera memory with quick reconnect
+- **Camera info after connecting**: automatically shows the real camera model, firmware version, lens model, shutter count, battery level, SD card photo count and used / total capacity; bundles official front images for nine EXPEED 7 models with a generic placeholder for other bodies; fields degrade individually when no card is inserted or a query fails
 - **UI & theme**: the Matte Graphite design system (dark pro camera look) with theme switch (System / Light / Dark) applied instantly across the app; new app icon with adaptive icon support
 - **Settings drawer**: tap the "NiConn" title or the gear icon on the connection page to slide it in from the left; switch theme, configure live view frame rate (battery saver / balanced / smooth), default landscape, keep screen on, gallery thumbnail columns, in-app Chinese/English language switch (system / Chinese / English); diagnostics section to export/clear app logs; "About" shows version info and **Check for Updates**
 - **Check for Updates**: one tap compares against the latest GitHub Release and jumps to the release page when a newer version exists; reads the repository web endpoint instead of the GitHub API to avoid API rate limits triggered by shared egress IPs on mobile networks
@@ -36,11 +37,11 @@ Protocol details (frame format, pairing code, live view, gallery commands, etc.)
 
 ## Prebuilt APK
 
-- File: [release/NiConn_Demo-v0.2.1.apk](release/NiConn_Demo-v0.2.1.apk)
-- Version: **v0.2.1** (versionCode 8, debug signed)
-- Build date: 2026-12-27
-- Unit tests: 124 test cases, all passing
-- Install: allow "Install unknown apps", or `adb install -r release/NiConn_Demo-v0.2.1.apk`
+- File: [release/NiConn_Demo-v0.2.2.apk](release/NiConn_Demo-v0.2.2.apk)
+- Version: **v0.2.2** (versionCode 9, debug signed)
+- Build date: 2026-12-28
+- Unit tests: 151 test cases, all passing
+- Install: allow "Install unknown apps", or `adb install -r release/NiConn_Demo-v0.2.2.apk`
 
 See [Releases](https://github.com/Debugzzz/NiConn_DEMO/releases) for previous versions.
 
@@ -53,7 +54,7 @@ Requirements: JDK 17+, Android SDK (compileSdk 36), Android Studio or command-li
 # Output: app/build/outputs/apk/debug/app-debug.apk (file name = module name app + build type debug)
 ```
 
-Running `./gradlew :app:assembleRelease` produces `app-release.apk` (debug-signed when no signing config is set). The demo package shipped in this repo was renamed to `NiConn_Demo-v0.2.1.apk`.
+Running `./gradlew :app:assembleRelease` produces `app-release.apk` (debug-signed when no signing config is set). The demo package shipped in this repo was renamed to `NiConn_Demo-v0.2.2.apk`.
 
 Install on a phone:
 
@@ -77,7 +78,7 @@ Run the unit tests:
 ## Compatibility
 
 - Verified: Nikon Z50II (firmware C 1.02), Xiaomi 15 (HyperOS 3.0.303.0)
-- In theory compatible with other Expeed 7 generation bodies; not individually verified
+- In theory compatible with other Expeed 7 generation bodies; not individually verified (the connection page bundles official front images for the EXPEED 7 Z9 / Z8 / Zf / Z6III / Z5II / Z5IIC / Z50II / Z70 / ZR, with a generic placeholder for other models)
 
 ## Known Limitations
 
@@ -107,6 +108,7 @@ The geometric formulas, rounding rules and processing order of the layouts are m
 
 - This project is an independently implemented third-party compatibility tool. It is not affiliated with, partnered with, authorized by or endorsed by Nikon Corporation, and contains no code or binaries from Nikon's official software (SnapBridge / WTU, etc.).
 - "Nikon", "SnapBridge" and other trademarks are used for compatibility description only.
+- The official Nikon product images used for the connection-page camera hero are copyrighted by Nikon Corporation and are included solely to identify the corresponding camera model.
 
 ## License
 

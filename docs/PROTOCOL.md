@@ -64,8 +64,18 @@
 
 `type6 请求 → type9 Start Data(session+length8) → type12 End Data(session+data) → type7 响应`。
 
+## 连接后相机信息
+
+- **型号 / 固件 / 序列号**：GetDeviceInfo（0x1001）的 DeviceInfo 数据集（规范 9.1）：Model（`Z50_2` 展示为 `Nikon Z50II`）、DeviceVersion、SerialNumber；纯数字序列号去掉固定补零。
+- **电量**：GetDevicePropValue 0x5001（UINT8，1–100）。
+- **镜头**：LensSort 0xD0E1（UINT8，0=未安装）与 LensID 0xD0E0（UINT16，Z 卡口镜头 ID，如 11 = NIKKOR Z DX 16-50mm f/3.5-6.3 VR）；LensID 未知时回退最新照片 EXIF 的 LensModel（0xA434）。
+- **SD 卡**：GetVendorStorageIDs 0x9209（回退 GetStorageIDs 0x1004）→ GetStorageInfo 0x1005：MaxCapacity(8LE)、FreeSpaceInBytes(8LE)、AccessCapability（1=卡锁定）与 VolumeLabel；0x00010000 视为无卡。当前照片张数由 GetNumObjects 0x1006 获取（参数 `StorageID, 0xFFFFFFFF, 0`：所有图像格式、所有目录；结果在响应参数中，失败时回退统计 JPEG/NEF/HEIF 的 GetObjectHandles 去重并集）。界面进度条按已用容量 / 总容量显示。
+- **快门次数**：MTP 无对应属性。只读取最新 JPEG/NEF 的前 256KB（GetPartialObjectEx 0x9431，失败回退 GetPartialObject 0x101B），解析 Exif IFD → Nikon MakerNote（Type 3 内嵌 TIFF）标签 0x00A7（ShutterCount；缺失回退 0x0037 MechanicalShutterCount）；卡内无照片时显示 `—`。
+
 ## 设备属性
 
+- 电池：0x5001（UINT8，百分比）
+- 镜头：0xD0E0 LensID（UINT16）、0xD0E1 LensSort（UINT8）
 - ISO：0x500F（UINT16，值即 ISO）
 - 快门：0x500D（UINT32，1/10000s）
 - 光圈：0x5007（UINT16，光圈×100）

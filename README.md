@@ -13,6 +13,7 @@
 ## 功能
 
 - **连接引导**：三步引导（手机热点 → 相机 STA 配对 → 发现连接），自动配对码确认，最近连接保存与快速重连
+- **连接后相机信息**：自动显示真实相机型号、固件版本、镜头型号、快门次数、电量、SD 卡当前照片张数与已用 / 总容量；内置 EXPEED 7 系列 9 款机型官方正面图，未收录机型使用通用占位图；未插卡或读取失败时逐项降级显示
 - **界面与主题**：Matte Graphite 炭灰设计系统（深色专业相机风）；可选主题「跟随系统 / 浅色 / 深色」，全应用即时切换；全新应用图标（适配自适应图标）
 - **设置抽屉**：点击连接页「NiConn」标题或齿轮图标从左侧滑出，可切主题、调取景帧率（省电/均衡/流畅）、默认横屏、屏幕常亮、相册缩略图列数，应用内中英文切换（跟随系统/中文/English）；诊断区可导出/清空应用日志；「关于」内含版本信息与**检查更新**
 - **检查更新**：一键比对 GitHub Releases 上的最新版本，有新版时提示并跳转发布页；读取仓库网页端点而非 GitHub API，避免移动网络下共享出口 IP 触发的 API 限流
@@ -36,11 +37,11 @@
 
 ## 已编译 APK
 
-- 文件：[release/NiConn_Demo-v0.2.1.apk](release/NiConn_Demo-v0.2.1.apk)
-- 版本：**v0.2.1**（versionCode 8，debug 签名）
-- 构建日期：2026-12-27
-- 单元测试：124 个用例全部通过
-- 安装：允许「安装未知来源应用」，或 `adb install -r release/NiConn_Demo-v0.2.1.apk`
+- 文件：[release/NiConn_Demo-v0.2.2.apk](release/NiConn_Demo-v0.2.2.apk)
+- 版本：**v0.2.2**（versionCode 9，debug 签名）
+- 构建日期：2026-12-28
+- 单元测试：151 个用例全部通过
+- 安装：允许「安装未知来源应用」，或 `adb install -r release/NiConn_Demo-v0.2.2.apk`
 
 历史版本见 [Releases](https://github.com/Debugzzz/NiConn_DEMO/releases)。
 
@@ -53,7 +54,7 @@
 # 产物：app/build/outputs/apk/debug/app-debug.apk（文件名 = 模块名 app + 构建类型 debug）
 ```
 
-执行 `./gradlew :app:assembleRelease` 会生成 `app-release.apk`（未配置签名时使用 debug 签名）。仓库提供的演示包已重命名为 `NiConn_Demo-v0.2.1.apk`。
+执行 `./gradlew :app:assembleRelease` 会生成 `app-release.apk`（未配置签名时使用 debug 签名）。仓库提供的演示包已重命名为 `NiConn_Demo-v0.2.2.apk`。
 
 安装到手机：
 
@@ -77,7 +78,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 兼容性
 
 - 实测：尼康 Z50II（固件 C 1.02），小米 15（HyperOS 3.0.303.0）
-- 理论上兼容 Expeed 7 系列机型，未逐一验证
+- 理论上兼容 Expeed 7 系列机型，未逐一验证（连接页已内置 EXPEED 7 系列 Z9 / Z8 / Zf / Z6III / Z5II / Z5IIC / Z50II / Z70 / ZR 官方正面图，其它机型使用通用占位图）
 
 ## 对焦坐标说明
 
@@ -108,6 +109,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 - 本项目为独立实现的第三方兼容工具，与 Nikon Corporation 无隶属、合作、授权或认可关系，不包含尼康官方软件（SnapBridge / WTU 等）的任何代码或二进制文件。
 - 「Nikon」「SnapBridge」等商标仅用于兼容性描述。
+- 连接页机型主视觉使用的 Nikon 官方产品图版权归 Nikon Corporation 所有，仅用于对应相机型号的识别展示。
 
 ## 开源许可
 

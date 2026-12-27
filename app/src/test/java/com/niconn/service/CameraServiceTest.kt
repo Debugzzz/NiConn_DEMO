@@ -6,12 +6,14 @@ import com.niconn.discovery.DiscoveryHandle
 import com.niconn.protocol.CommandRequest
 import com.niconn.protocol.CommandResponse
 import com.niconn.protocol.ConnectionMode
+import com.niconn.protocol.MockCameraServer
 import com.niconn.protocol.NkOps
 import com.niconn.protocol.PtpIpSession
 import com.niconn.protocol.SessionInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,6 +67,37 @@ class CameraServiceTest {
         val state = awaitState(service) { it is ConnectionState.Error }
         assertTrue(state is ConnectionState.Error)
         assertTrue((state as ConnectionState.Error).recoverable)
+    }
+
+    @Test
+    fun `loads camera details after session is established`() = runBlocking {
+        MockCameraServer(objects = emptyList()).use { server ->
+            val service = CameraService(
+                discovery = FakeNoopDiscovery,
+                sessionFactory = { PtpIpSession() },
+                identity = ClientIdentity("NiConn", ByteArray(16)),
+            )
+            service.connect(
+                camera = camera.copy(host = "127.0.0.1", port = server.port),
+                mode = ConnectionMode.COMPUTER,
+                identity = service.identity,
+                pairingPhase = false,
+            )
+            val session = awaitState(service) {
+                it is ConnectionState.Session && !it.details.loading
+            } as ConnectionState.Session
+            val details = session.details
+            assertEquals("Nikon Z50II", details.model)
+            assertEquals("V1.04", details.firmwareVersion)
+            assertEquals("8095684", details.serialNumber)
+            assertEquals(100, details.batteryPercent)
+            assertEquals(1, details.storageCards.size)
+            assertEquals(1428L, details.storageCards.first().photoCount)
+            assertEquals("NIKKOR Z DX 16-50mm f/3.5-6.3 VR", details.lensModel)
+            assertEquals(true, details.lensMounted)
+            assertNull(details.shutterCount)
+            service.disconnect()
+        }
     }
 
     @Test

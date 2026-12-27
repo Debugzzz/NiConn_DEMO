@@ -4,6 +4,9 @@ object NkOps {
     const val GetDeviceInfo = 0x1001
     const val OpenSession = 0x1002
     const val CloseSession = 0x1003
+    const val GetStorageIDs = 0x1004
+    const val GetStorageInfo = 0x1005
+    const val GetNumObjects = 0x1006
     const val GetDevicePropDesc = 0x1014
     const val GetDevicePropValue = 0x1015
     const val SetDevicePropValue = 0x1016
@@ -28,6 +31,7 @@ object NkOps {
     const val EndLiveView = 0x9202
     const val GetLiveViewImageEx = 0x9428
     const val GetEventEx = 0x941C
+    const val GetVendorStorageIDs = 0x9209
     const val VENDOR_952B = 0x952B
     const val VENDOR_935A = 0x935A
 

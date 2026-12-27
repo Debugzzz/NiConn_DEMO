@@ -6,6 +6,7 @@ import com.niconn.protocol.PtpDataCodec
 import com.niconn.protocol.PtpIpSession
 
 enum class PropType(val mtoCode: Int) {
+    UINT8(DevicePropValueCodec.TYPE_UINT8),
     UINT16(DevicePropValueCodec.TYPE_UINT16),
     INT16(DevicePropValueCodec.TYPE_INT16),
     UINT32(DevicePropValueCodec.TYPE_UINT32),
@@ -14,6 +15,7 @@ enum class PropType(val mtoCode: Int) {
 object PropSpecs {
     data class PropSpec(val code: Int, val type: PropType)
 
+    val BATTERY = PropSpec(0x5001, PropType.UINT8)
     val ISO = PropSpec(0x500F, PropType.UINT16)
     val SHUTTER = PropSpec(0x500D, PropType.UINT32)
     val APERTURE = PropSpec(0x5007, PropType.UINT16)
@@ -21,6 +23,8 @@ object PropSpecs {
     val WHITE_BALANCE = PropSpec(0x5005, PropType.UINT16)
     val AF_AREA_MODE = PropSpec(0xD05D, PropType.UINT16)
     val EXPOSURE_MODE = PropSpec(0x500E, PropType.UINT16)
+    val LENS_ID = PropSpec(0xD0E0, PropType.UINT16)
+    val LENS_SORT = PropSpec(0xD0E1, PropType.UINT8)
 }
 
 /**
@@ -46,6 +50,7 @@ class DevicePropController(private val session: PtpIpSession) {
         val response = session.sendCommand(NkOps.GetDevicePropValue, listOf(spec.code))
         if (response.code != NkOps.OK) return null
         return when (spec.type) {
+            PropType.UINT8 -> DevicePropValueCodec.decodeUInt8(response.data).toLong()
             PropType.UINT16 -> DevicePropValueCodec.decodeUInt16(response.data).toLong()
             PropType.INT16 -> DevicePropValueCodec.decodeInt16(response.data).toLong()
             PropType.UINT32 -> DevicePropValueCodec.decodeUInt32(response.data)

@@ -164,6 +164,7 @@ class PtpDataCodecTest {
 
     @Test
     fun `decodes device prop values`() {
+        assertEquals(100, DevicePropValueCodec.decodeUInt8(byteArrayOf(0x64)))
         assertEquals(3200, DevicePropValueCodec.decodeUInt16(byteArrayOf(0x80.toByte(), 0x0C)))
         assertEquals(1_2500L, DevicePropValueCodec.decodeUInt32(byteArrayOf(0xD4.toByte(), 0x30, 0, 0)))
         assertEquals(-333, DevicePropValueCodec.decodeInt16(byteArrayOf(0xB3.toByte(), 0xFE.toByte())))
@@ -171,6 +172,75 @@ class PtpDataCodecTest {
             byteArrayOf(0x64, 0x00),
             DevicePropValueCodec.encode(DevicePropValueCodec.TYPE_UINT16, 100),
         )
+        assertArrayEquals(
+            byteArrayOf(0x64),
+            DevicePropValueCodec.encode(DevicePropValueCodec.TYPE_UINT8, 100),
+        )
+    }
+
+    @Test
+    fun `parses device info dataset`() {
+        val info = PtpDataCodec.parseDeviceInfo(
+            MockCameraServer.buildDeviceInfo(
+                manufacturer = "Nikon Corporation",
+                model = "Z50_2",
+                version = "V1.04",
+                serial = "00000000000000000000000008095684",
+            ),
+        )
+        assertEquals("Nikon Corporation", info?.manufacturer)
+        assertEquals("Z50_2", info?.model)
+        assertEquals("V1.04", info?.deviceVersion)
+        assertEquals("00000000000000000000000008095684", info?.serialNumber)
+        assertEquals(true, info?.operationsSupported?.contains(0x1001))
+        assertEquals(true, info?.devicePropertiesSupported?.contains(0xD0E0))
+    }
+
+    @Test
+    fun `returns null for truncated device info`() {
+        val complete = MockCameraServer.buildDeviceInfo()
+        assertNull(PtpDataCodec.parseDeviceInfo(complete.copyOfRange(0, complete.size - 4)))
+        assertNull(PtpDataCodec.parseDeviceInfo(byteArrayOf(0x64, 0, 0, 0)))
+    }
+
+    @Test
+    fun `parses storage ids and storage info`() {
+        assertEquals(
+            listOf(0x00010001),
+            PtpDataCodec.parseStorageIds(byteArrayOf(1, 0, 0, 0, 1, 0, 1, 0)),
+        )
+        val card = PtpDataCodec.parseStorageInfo(
+            MockCameraServer.buildStorageInfo(
+                maxCapacity = 256L * 1024 * 1024 * 1024,
+                freeSpace = 128L * 1024 * 1024 * 1024,
+                freeImages = 12345,
+                volumeLabel = "NIKON Z50II",
+            ),
+        )
+        assertEquals(0x0004, card?.storageType)
+        assertEquals(0x0003, card?.filesystemType)
+        assertEquals(0x0002, card?.accessCapability)
+        assertEquals(256L * 1024 * 1024 * 1024, card?.maxCapacity)
+        assertEquals(128L * 1024 * 1024 * 1024, card?.freeSpaceInBytes)
+        assertEquals(12345L, card?.freeSpaceInImages)
+        assertEquals("NIKON Z50II", card?.volumeLabel)
+        assertEquals(false, card?.locked)
+    }
+
+    @Test
+    fun `parses empty volume label and locked storage card`() {
+        val card = PtpDataCodec.parseStorageInfo(
+            MockCameraServer.buildStorageInfo(
+                maxCapacity = 64L * 1024 * 1024 * 1024,
+                freeSpace = 1024,
+                freeImages = 0,
+                accessCapability = 1,
+                volumeLabel = "",
+            ),
+        )!!
+        assertNull(card.volumeLabel)
+        assertEquals(true, card.locked)
+        assertNull(PtpDataCodec.parseStorageInfo(byteArrayOf(1, 2, 3)))
     }
 
     @Test
