@@ -1,6 +1,7 @@
 package com.niconn.app
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -41,8 +42,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -83,6 +86,7 @@ import com.niconn.service.GalleryController
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun GalleryScreen(viewModel: ConnectionViewModel, settings: AppSettingsStore) {
@@ -103,6 +107,11 @@ fun GalleryScreen(viewModel: ConnectionViewModel, settings: AppSettingsStore) {
                 // 版本化缓存目录：旧版对 JPEG 误做了内嵌预览提取，换目录自动使旧缓存失效
                 com.niconn.service.ThumbCache(context.cacheDir, key, rootName = "camera-full-v2")
             },
+            getFhdCache = {
+                val cam = viewModel.savedCamera.value
+                val key = cam?.guid ?: cam?.instanceName ?: "default"
+                com.niconn.service.ThumbCache(context.cacheDir, key, rootName = "camera-fhd-v1")
+            },
         )
     }
     val session = viewModel.liveSession
@@ -110,6 +119,8 @@ fun GalleryScreen(viewModel: ConnectionViewModel, settings: AppSettingsStore) {
     val thumbs by galleryViewModel.thumbs.collectAsState()
     val selection by galleryViewModel.selection.collectAsState()
     val downloading by galleryViewModel.downloading.collectAsState()
+    val downloadProgress by galleryViewModel.downloadProgress.collectAsState()
+    val cancelling by galleryViewModel.cancelling.collectAsState()
     val error by galleryViewModel.error.collectAsState()
     val filter by galleryViewModel.filter.collectAsState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -186,21 +197,70 @@ fun GalleryScreen(viewModel: ConnectionViewModel, settings: AppSettingsStore) {
                 GraphiteSegmented(
                     options = GalleryFilter.entries.toList(),
                     selected = filter,
-                    modifier = Modifier.width(126.dp),
+                    modifier = Modifier.width(112.dp),
                     height = 34.dp,
                     fontSize = 11,
                     label = { filterLabels[it] ?: "" },
                     onSelect = { galleryViewModel.setFilter(it) },
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 GraphiteIconButton(
                     icon = Icons.Filled.Refresh,
                     contentDescription = stringResource(R.string.gallery_refresh),
                     onClick = { galleryViewModel.refresh() },
                     background = Graphite.surface,
                     tint = Graphite.muted,
-                    size = 36,
+                    size = 32,
                 )
+                Spacer(Modifier.width(4.dp))
+                GraphiteIconButton(
+                    icon = Icons.Filled.FolderOpen,
+                    contentDescription = stringResource(R.string.gallery_open_download_folder),
+                    onClick = {
+                        if (!DownloadStorage.openFolder(context)) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.gallery_download_folder_unavailable),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                    background = Graphite.surface,
+                    tint = Graphite.muted,
+                    size = 32,
+                )
+                Spacer(Modifier.width(4.dp))
+                val canSelectAll = !downloading && items.isNotEmpty()
+                val allSelected = items.isNotEmpty() && selection.size == items.size
+                GraphiteIconButton(
+                    icon = Icons.Filled.SelectAll,
+                    contentDescription = stringResource(
+                        if (allSelected) R.string.gallery_deselect_all else R.string.gallery_select_all,
+                    ),
+                    onClick = {
+                        if (canSelectAll) galleryViewModel.toggleSelectAll()
+                    },
+                    background = Graphite.surface,
+                    tint = when {
+                        !canSelectAll -> Graphite.muted.copy(alpha = 0.35f)
+                        allSelected -> Graphite.accentText
+                        else -> Graphite.muted
+                    },
+                    size = 32,
+                )
+            }
+            AnimatedVisibility(
+                visible = downloadProgress != null,
+                enter = fadeIn(tween(Motion.FAST)),
+                exit = fadeOut(tween(Motion.FAST)),
+            ) {
+                downloadProgress?.let {
+                    DownloadProgressBanner(
+                        progress = it,
+                        cancelling = cancelling,
+                        onCancel = { galleryViewModel.cancelDownload() },
+                    )
+                }
             }
             AnimatedVisibility(
                 visible = error != null,
@@ -356,6 +416,7 @@ fun GalleryScreen(viewModel: ConnectionViewModel, settings: AppSettingsStore) {
                     thumbnail = thumbs[handle],
                     loadQuickPreview = { galleryViewModel.loadQuickPreview(handle) },
                     loadSharpPreview = { galleryViewModel.loadSharpPreview(handle) },
+                    loadHiResPreview = { galleryViewModel.loadHiResPreview(handle) },
                     onClose = { previewHandle = null },
                 )
             }
@@ -480,6 +541,81 @@ private fun GalleryCell(
     }
 }
 
+/** 下载进度条：文件计数 + 百分比 + 取消按钮 + 当前文件字节进度平滑动画。 */
+@Composable
+private fun DownloadProgressBanner(
+    progress: GalleryViewModel.DownloadProgress,
+    cancelling: Boolean,
+    onCancel: () -> Unit,
+) {
+    val fraction by animateFloatAsState(
+        targetValue = progress.fraction.coerceIn(0f, 1f),
+        animationSpec = tween(180),
+        label = "downloadFraction",
+    )
+    val percent = (fraction * 100f).roundToInt().coerceIn(0, 100)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Graphite.surface)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(
+                    R.string.gallery_download_progress,
+                    progress.currentFileIndex.coerceAtMost(progress.totalFiles),
+                    progress.totalFiles,
+                ),
+                color = Graphite.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "$percent%",
+                color = Graphite.accentText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Graphite.surfaceHigh)
+                    .clickable(enabled = !cancelling, onClick = onCancel)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    stringResource(
+                        if (cancelling) R.string.gallery_cancelling else R.string.gallery_cancel_download,
+                    ),
+                    color = if (cancelling) Graphite.muted else Graphite.danger,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Graphite.surfaceHigh),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction.coerceAtLeast(0.001f))
+                    .fillMaxHeight()
+                    .background(Graphite.accent),
+            )
+        }
+    }
+}
+
 /** 底部悬浮选择操作条。 */
 @Composable
 private fun SelectionBar(
@@ -569,9 +705,12 @@ private fun FullImageOverlay(
     thumbnail: Bitmap?,
     loadQuickPreview: suspend (Int) -> GalleryViewModel.PreviewResult?,
     loadSharpPreview: suspend (Int) -> GalleryViewModel.PreviewResult?,
+    loadHiResPreview: suspend (Int) -> GalleryViewModel.PreviewResult?,
     onClose: () -> Unit,
 ) {
     var preview by remember(handle) { mutableStateOf<Bitmap?>(null) }
+    var fullResLoaded by remember(handle) { mutableStateOf(false) }
+    var hiResAttempted by remember(handle) { mutableStateOf(false) }
     var rotation by remember(handle) { mutableStateOf(0) }
     var showInfo by remember(handle) { mutableStateOf(false) }
     var loadFailed by remember(handle) { mutableStateOf(false) }
@@ -584,19 +723,43 @@ private fun FullImageOverlay(
     var viewSize by remember(handle) { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(handle) {
-        // 两级取图（解码在 IO 线程）：快速档先上屏——命中原图缓存即最终画质，
-        // 否则 640px 过渡图；原图档（GetObject，NEF 内嵌预览）到达后替换并落盘
+        // 三级取图（解码在 IO 线程）：快速档先上屏——命中原图缓存即最终画质，
+        // 否则 640px 过渡图；清晰档走 GetFhdPicture（最大 1920×1080 小数据量）；
+        // 只有全分辨率缓存/放大后才取 NEF 内嵌预览。
         val quick = runCatching { loadQuickPreview(handle) }.getOrNull()
         quick?.bitmap?.let { preview = it }
         quick?.exif?.let { exif = it }
+        if (quick?.fullResolution == true) fullResLoaded = true
         var sharp: GalleryViewModel.PreviewResult? = null
         if (quick?.fromFullCache != true) {
             sharp = runCatching { loadSharpPreview(handle) }.getOrNull()
-            sharp?.bitmap?.let { preview = it }
             sharp?.exif?.let { exif = it }
+            if (sharp?.fullResolution == true) {
+                fullResLoaded = true
+                sharp.bitmap?.let { preview = it }
+            } else if (!fullResLoaded) {
+                // 若放大触发的全分辨率档已先到达，不让 FHD 档把清晰度降回去
+                sharp?.bitmap?.let { preview = it }
+            }
         }
         if (quick == null && sharp == null) loadFailed = true
         exifLoading = false
+    }
+    // 放大后按需补全分辨率内嵌预览（不会在打开大图时预先下载整张 RAW）
+    LaunchedEffect(handle) {
+        snapshotFlow { zoomState.scale >= 1.5f }
+            .distinctUntilChanged()
+            .collect { zoomed ->
+                if (zoomed && !hiResAttempted && !fullResLoaded) {
+                    hiResAttempted = true
+                    val hi = runCatching { loadHiResPreview(handle) }.getOrNull()
+                    hi?.bitmap?.let {
+                        preview = it
+                        fullResLoaded = true
+                    }
+                    hi?.exif?.let { exif = it }
+                }
+            }
     }
     // 信息面板独立并行取，不等待原图下载，也不被原图阻塞
     LaunchedEffect(handle) {

@@ -70,6 +70,13 @@
     <string name="gallery_downloading">下载中…</string>
     <string name="gallery_delete">删除</string>
     <string name="gallery_refresh">刷新</string>
+    <string name="gallery_select_all">全选</string>
+    <string name="gallery_deselect_all">取消全选</string>
+    <string name="gallery_download_progress">正在下载 %1$d/%2$d</string>
+    <string name="gallery_cancel_download">取消</string>
+    <string name="gallery_cancelling">取消中…</string>
+    <string name="gallery_open_download_folder">打开下载位置</string>
+    <string name="gallery_download_folder_unavailable">未找到可打开下载位置的应用（路径：Download）</string>
     <string name="gallery_delete_confirm_title">删除所选图像？</string>
     <string name="gallery_delete_confirm_body">将删除相机上的 %1$d 张图像，此操作不可恢复。</string>
     <string name="gallery_thumb_desc">缩略图 %1$d</string>

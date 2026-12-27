@@ -46,6 +46,10 @@
 | 0x1008 | GetObjectInfo | ObjectInfo 数据集 |
 | 0x1009 / 0x100A | GetObject / GetThumb | 下载原图 / 缩略图 |
 | 0x90C4 | GetLargeThumb | 大预览（规范 6.2.3.6，优先级 MPF class1 → VIEW → class2；3:2 照片实际返回 class 1 约 640×424，1620×1080 为 class 2 档） |
+| 0x920F | GetFhdPicture | 最大 1920×1080 JPEG 预览（单命令，大图默认清晰档） |
+| 0x101B / 0x9431 | GetPartialObject / GetPartialObjectEx | 按偏移/长度分段读取（Ex 为 64 位偏移/大小，响应参数返回实际字节数） |
+| 0x9400 | GetPartialObjectHighSpeed | 大文件高速分块下载（需先用 0x9435 开启 application mode；Terminate 参数可取消） |
+| 0x9435 | ChangeApplicationMode | 开/关 application mode（HighSpeed 下载前置条件） |
 | 0x100B | DeleteObject | 删除 |
 | 0x1014 | GetDevicePropDesc | 属性枚举（实际可选值） |
 | 0x1015 / 0x1016 | Get/SetDevicePropValue | 读写 2 字节属性码，数据为裸值字节 |
@@ -82,7 +86,8 @@
 - 对象格式码：JPEG=0x3801，NEF=0x3000（MTP 支持时）/0x3800。
 - 缩略图：GetThumb；原图：GetObject（大文件需流式累积，避免内存峰值）。
 - 列表流程：GetObjectHandles 全量 1 次 + 按格式过滤 3 次（JPEG/NEF×2）得到角标，省去逐张 GetObjectInfo 的每张一个往返；缩略图按「内存 → 磁盘缓存（cacheDir/camera-thumbs/<相机>，句柄键）→ GetThumb」回源，刷新时用句柄集校验缓存，句柄消失即整册失效（防删除后句柄重排串图）。
-- 全屏查看（两级）：先显示网格缩略图 → 快速档「磁盘大图缓存（camera-full，命中即最终画质）→ GetLargeThumb（约 640×424 过渡图）」上屏 → 原图档 GetObject（NEF 取内嵌 JPEG）到达后替换为清晰版并落盘；二次打开命中缓存即清晰版秒开。
+- 全屏查看（三级）：先显示网格缩略图 → GetLargeThumb（约 640×424 过渡图）→ GetFhdPicture（最大 1920×1080，磁盘缓存 camera-fhd-v1）作为默认清晰档 → 放大 ≥1.5 倍后再按需加载全分辨率内嵌预览：NEF 用 GetPartialObjectEx 解析 TIFF IFD 只读取内嵌 JPEG 范围（不传整张 RAW），定位失败才流式下载临时文件兜底，结果缓存到 camera-full-v2。
+- 下载：优先用 GetPartialObjectHighSpeed（ChangeApplicationMode ON → 4MB 分块顺序写入 → 完成/取消 Terminate → application mode OFF），不支持/失败自动回退 GetObject 流式写入；进度按「已完成文件数 + 当前文件已收字节 / 对象大小」计算，可中途取消。大文件不进入内存。
 
 ## 响应码
 

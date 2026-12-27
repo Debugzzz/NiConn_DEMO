@@ -17,7 +17,7 @@
 - **设置抽屉**：点击连接页「NiConn」标题或齿轮图标从左侧滑出，可切主题、调取景帧率（省电/均衡/流畅）、默认横屏、屏幕常亮、相册缩略图列数，应用内中英文切换（跟随系统/中文/English）；诊断区可导出/清空应用日志；「关于」内含版本信息与**检查更新**
 - **检查更新**：一键比对 GitHub Releases 上的最新版本，有新版时提示并跳转发布页；读取仓库网页端点而非 GitHub API，避免移动网络下共享出口 IP 触发的 API 限流
 - **实时取景**：约 10fps 无线取景；点按对焦（单点 AF 区域模式 + 相机反馈 AF 框，按 LiveView 头部 whole/image 尺寸精确换算）；快门拍摄；曝光补偿 / 白平衡 / ISO / 快门速度 / 光圈通过**滚轮选择器**在五个参数块上方内联展开（不遮挡画面、不压暗背景，横屏可用）；参数当前值、可选枚举与可写状态约每 0.8 秒与相机同步，拍摄模式导致 AUTO/只读时对应参数块自动变灰；快门速度按相机标准档位显示；横屏模式
-- **相册**：缩略图网格（JPEG/NEF 角标、滚动预取），顶部 **ALL / JPG / NEF** 格式筛选（快速去除 RAW+JPG 重复照片）；大图查看跟随主题（浅色/深色），打开即显缩略图、快速预览秒级上屏、原图无缝替换至清晰版；EXIF 自动旋转、围绕手指中心缩放、图片边界内拖动、双击复位；照片详细信息完整读取 EXIF（文件名、格式、大小、全尺寸分辨率、ISO、快门、光圈、焦距、镜头、机型、拍摄日期，弹窗可滚动）；删除、长按多选批量下载
+- **相册**：缩略图网格（JPEG/NEF 角标、滚动预取），顶部 **ALL / JPG / NEF** 格式筛选（快速去除 RAW+JPG 重复照片）；大图查看跟随主题（浅色/深色），打开即显缩略图、快速预览秒级上屏（GetFhdPicture 1080p 小数据量）、放大后按需读取 NEF 内嵌全尺寸预览；EXIF 自动旋转、围绕手指中心缩放、图片边界内拖动、双击复位；照片详细信息完整读取 EXIF（文件名、格式、大小、全尺寸分辨率、ISO、快门、光圈、焦距、镜头、机型、拍摄日期，弹窗可滚动）；支持长按多选，工具栏 **全选 / 取消全选** 按当前筛选一键选中全部照片，再通过底部操作条批量**下载**或**删除**；下载显示文件数与百分比进度条并支持中途取消，大文件走 GetPartialObjectHighSpeed 流式落盘并自动回退 GetObject，不占内存；下载文件按 JPG / NEF / HEIC 正确命名并保存到系统 Download 目录，工具栏可一键**打开下载位置**
 - **照片水印**：两个版式，版式设计复刻自开源项目 [photix-mark-web](https://github.com/LeoonLiang/photix-mark-web)（详见[致谢](#致谢)）
   - **经典版式**：底部水印条四角排版——左上「品牌 + 型号」（型号自带品牌时自动去重）、左下镜头（缺失时回落 `Unknown Lens`）、右上焦距 / 光圈 / 快门 / ISO、右下拍摄时间，最右为品牌 Logo 图片
   - **艺术版式**：模糊背景铺满 + 圆角阴影主图（居中略偏上）+ 底部相机与拍摄参数文字
@@ -36,11 +36,11 @@
 
 ## 已编译 APK
 
-- 文件：[release/NiConn_Demo-v0.2.0.apk](release/NiConn_Demo-v0.2.0.apk)
-- 版本：**v0.2.0**（versionCode 7，debug 签名）
+- 文件：[release/NiConn_Demo-v0.2.1.apk](release/NiConn_Demo-v0.2.1.apk)
+- 版本：**v0.2.1**（versionCode 8，debug 签名）
 - 构建日期：2026-12-27
-- 单元测试：107 个用例全部通过
-- 安装：允许「安装未知来源应用」，或 `adb install -r release/NiConn_Demo-v0.2.0.apk`
+- 单元测试：124 个用例全部通过
+- 安装：允许「安装未知来源应用」，或 `adb install -r release/NiConn_Demo-v0.2.1.apk`
 
 历史版本见 [Releases](https://github.com/Debugzzz/NiConn_DEMO/releases)。
 
@@ -53,7 +53,7 @@
 # 产物：app/build/outputs/apk/debug/app-debug.apk（文件名 = 模块名 app + 构建类型 debug）
 ```
 
-执行 `./gradlew :app:assembleRelease` 会生成 `app-release.apk`（未配置签名时使用 debug 签名）。仓库提供的演示包已重命名为 `NiConn_Demo-v0.2.0.apk`。
+执行 `./gradlew :app:assembleRelease` 会生成 `app-release.apk`（未配置签名时使用 debug 签名）。仓库提供的演示包已重命名为 `NiConn_Demo-v0.2.1.apk`。
 
 安装到手机：
 

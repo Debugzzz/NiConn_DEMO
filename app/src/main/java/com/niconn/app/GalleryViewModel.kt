@@ -9,9 +9,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.niconn.protocol.PtpIpSession
+import com.niconn.service.DownloadOutcome
 import com.niconn.service.GalleryController
 import com.niconn.service.ThumbCache
-import com.niconn.watermark.extractLargestEmbeddedJpeg
+import com.niconn.service.extractLargestEmbeddedJpegFromFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
 import kotlin.math.abs
 
 /** 相册格式筛选：全部 / 仅 JPG / 仅 NEF（相机同时保存 JPG+NEF 时可去掉重复项）。 */
@@ -28,6 +32,8 @@ class GalleryViewModel(
     private val getSession: () -> PtpIpSession?,
     private val getThumbCache: () -> ThumbCache? = { null },
     private val getFullCache: () -> ThumbCache? = { null },
+    /** 1920×1080 GetFhdPicture 屏幕预览缓存（与全分辨率内嵌预览缓存分离）。 */
+    private val getFhdCache: () -> ThumbCache? = { null },
 ) : ViewModel() {
     /** 网格条目：句柄 + 角标。加载完成后保持不变，缩略图走独立 map。 */
     data class GalleryItem(
@@ -45,6 +51,30 @@ class GalleryViewModel(
     val selection: StateFlow<Set<Int>> = _selection
     private val _downloading = MutableStateFlow(false)
     val downloading: StateFlow<Boolean> = _downloading
+
+    /** 下载总进度：第几个文件 + 当前文件字节进度。 */
+    data class DownloadProgress(
+        val totalFiles: Int,
+        val completedFiles: Int,
+        val currentFileIndex: Int,
+        val currentBytes: Long,
+        val currentTotalBytes: Long?,
+    ) {
+        val fraction: Float
+            get() {
+                if (totalFiles <= 0) return 0f
+                val fileFraction = currentTotalBytes?.takeIf { it > 0 }?.let { total ->
+                    (currentBytes.toFloat() / total).coerceIn(0f, 1f)
+                } ?: 0f
+                return ((completedFiles + fileFraction) / totalFiles).coerceIn(0f, 1f)
+            }
+    }
+
+    private val _downloadProgress = MutableStateFlow<DownloadProgress?>(null)
+    val downloadProgress: StateFlow<DownloadProgress?> = _downloadProgress
+    private val _cancelling = MutableStateFlow(false)
+    val cancelling: StateFlow<Boolean> = _cancelling
+    private val cancelRequested = java.util.concurrent.atomic.AtomicBoolean(false)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
@@ -78,6 +108,8 @@ class GalleryViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             for (handle in fetchQueue) {
                 if (prefetchPaused.value) prefetchPaused.first { !it }
+                // 大文件下载期间暂停预取：HighSpeed 传输中插入 GetThumb 会让相机重置进度
+                if (_downloading.value) _downloading.first { !it }
                 fetchThumb(handle)
                 queued.remove(handle)
             }
@@ -107,6 +139,7 @@ class GalleryViewModel(
                 // 网格立即可见：只取句柄列表；磁盘缓存校验（句柄消失则整册失效）
                 getThumbCache()?.retain(handles.toSet())
                 getFullCache()?.retain(handles.toSet())
+                getFhdCache()?.retain(handles.toSet())
                 allItems = handles.map { GalleryItem(it, label(it)) }
                 _items.value = applyFilter(allItems)
                 // 格式角标：3 次按格式过滤的批量查询，不再逐张 GetObjectInfo
@@ -150,7 +183,7 @@ class GalleryViewModel(
         val session = getSession() ?: return
         try {
             val cacheStore = getThumbCache()
-            var bitmap = cacheStore?.load(handle)?.let { decodeSampled(it, 320) }
+            var bitmap = cacheStore?.fileFor(handle)?.let { decodeSampledFile(it, 320) }
             if (bitmap == null) {
                 val bytes = GalleryController(session).loadThumb(handle)
                 bitmap = bytes?.let { decodeSampled(it, 320) }
@@ -173,6 +206,8 @@ class GalleryViewModel(
         val exif: PhotoExif?,
         /** 命中原图缓存：已是最终画质，无需再取原图档。 */
         val fromFullCache: Boolean,
+        /** 是否已经拿到全分辨率内嵌预览（false 表示当前是 FHD/大缩略图档，可放大后再取）。 */
+        val fullResolution: Boolean = fromFullCache,
     )
 
     /**
@@ -181,42 +216,153 @@ class GalleryViewModel(
      */
     suspend fun loadQuickPreview(handle: Int): PreviewResult = withContext(Dispatchers.IO) {
         val fullCache = getFullCache()
-        val cached = fullCache?.load(handle)
-        if (cached != null) {
-            return@withContext PreviewResult(decodeSharp(cached), parseExif(cached), true)
+        fullCache?.fileFor(handle)?.let { file ->
+            return@withContext PreviewResult(
+                decodeSharpFile(file),
+                parseExifFile(file),
+                fromFullCache = true,
+                fullResolution = true,
+            )
         }
-        if (largeThumbUnsupported) return@withContext PreviewResult(null, null, false)
-        val session = getSession() ?: return@withContext PreviewResult(null, null, false)
+        if (largeThumbUnsupported) return@withContext PreviewResult(null, null, false, false)
+        val session = getSession() ?: return@withContext PreviewResult(null, null, false, false)
         val bytes = GalleryController(session).loadLargeThumb(handle) { largeThumbUnsupported = true }
-        PreviewResult(bytes?.let { decodeSampledRotated(it, 2048) }, bytes?.let { parseExif(it) }, false)
+        PreviewResult(
+            bytes?.let { decodeSampledRotated(it, 2048) },
+            bytes?.let { parseExif(it) },
+            fromFullCache = false,
+            fullResolution = false,
+        )
     }
 
     /**
-     * 全屏查看·原图档：磁盘缓存命中直接返回；否则 GetObject（NEF 取内嵌
-     * JPEG 预览），字节落盘供下次秒开。
+     * 全屏查看·清晰档（性能优先）：
+     * 全分辨率缓存 → GetFhdPicture（1920×1080，单命令小数据量）→ 失败才回退内嵌/整图流式。
      */
     suspend fun loadSharpPreview(handle: Int): PreviewResult = withContext(Dispatchers.IO) {
         val fullCache = getFullCache()
-        val cached = fullCache?.load(handle)
-        if (cached != null) {
-            return@withContext PreviewResult(decodeSharp(cached), parseExif(cached), true)
+        fullCache?.fileFor(handle)?.let { file ->
+            return@withContext PreviewResult(
+                decodeSharpFile(file),
+                parseExifFile(file),
+                fromFullCache = true,
+                fullResolution = true,
+            )
         }
-        val session = getSession() ?: return@withContext PreviewResult(null, null, false)
-        val raw = GalleryController(session).loadImage(handle)
-        // JPEG 原图直接使用（保留完整 EXIF）；只有 NEF 等 RAW 容器才提取内嵌预览 JPEG
-        val bytes = when {
-            raw == null -> null
-            raw.size >= 2 && raw[0] == 0xFF.toByte() && raw[1] == 0xD8.toByte() -> raw
-            else -> extractLargestEmbeddedJpeg(raw) ?: raw
+        val fhdCache = getFhdCache()
+        fhdCache?.fileFor(handle)?.let { file ->
+            return@withContext PreviewResult(
+                decodeSampledRotatedFile(file, 2048),
+                parseExifFile(file),
+                fromFullCache = false,
+                fullResolution = false,
+            )
         }
-        if (bytes != null && getSession() === session) fullCache?.store(handle, bytes)
-        PreviewResult(bytes?.let { decodeSharp(it) }, bytes?.let { parseExif(it) }, false)
+        val session = getSession() ?: return@withContext PreviewResult(null, null, false, false)
+        val controller = GalleryController(session)
+        val fhd = runCatching { controller.loadFhdPicture(handle) }.getOrNull()
+        if (fhd != null) {
+            if (getSession() === session) fhdCache?.store(handle, fhd)
+            return@withContext PreviewResult(
+                decodeSampledRotated(fhd, 2048),
+                parseExif(fhd),
+                fromFullCache = false,
+                fullResolution = false,
+            )
+        }
+        loadHiResPreviewFromSession(session, handle)
     }
+
+    /**
+     * 全屏放大后才请求的全分辨率档：
+     * NEF 走 GetPartialObjectEx 只读内嵌 JPEG 范围（不传整张 RAW）；
+     * 定位失败/JPEG 才流式落盘兜底。
+     */
+    suspend fun loadHiResPreview(handle: Int): PreviewResult = withContext(Dispatchers.IO) {
+        val fullCache = getFullCache()
+        fullCache?.fileFor(handle)?.let { file ->
+            return@withContext PreviewResult(
+                decodeSharpFile(file),
+                parseExifFile(file),
+                fromFullCache = true,
+                fullResolution = true,
+            )
+        }
+        val session = getSession() ?: return@withContext PreviewResult(null, null, false, false)
+        loadHiResPreviewFromSession(session, handle)
+    }
+
+    private suspend fun loadHiResPreviewFromSession(session: PtpIpSession, handle: Int): PreviewResult {
+        val controller = GalleryController(session)
+        val info = runCatching { controller.objectInfo(handle) }.getOrNull()
+        val format = info?.format ?: handleFormats[handle]
+        val total = info?.compressedSize?.takeIf { it > 0 && it != 0xFFFFFFFFL }
+        val fullCache = getFullCache()
+
+        // RAW/NEF：先尝试只读内嵌预览范围（不下载整文件）
+        if (format != 0x3801 && total != null) {
+            val embedded = runCatching { controller.loadEmbeddedPreview(handle, total) }.getOrNull()
+            if (embedded != null) {
+                if (getSession() === session) fullCache?.store(handle, embedded)
+                return PreviewResult(
+                    decodeSharp(embedded),
+                    parseExif(embedded),
+                    fromFullCache = true,
+                    fullResolution = true,
+                )
+            }
+        }
+
+        // 兜底：流式下载整图到临时文件（不占内存，HighSpeed/GetObject 自动选择）
+        val temp = createTempFile(handle) ?: return PreviewResult(null, null, false, false)
+        try {
+            if (controller.downloadImageToFile(handle, temp) != DownloadOutcome.SUCCESS) {
+                return PreviewResult(null, null, false, false)
+            }
+            if (getSession() !== session) return PreviewResult(null, null, false, false)
+            if (format == 0x3801) {
+                fullCache?.storeFromFile(handle, temp)
+                return PreviewResult(
+                    decodeSharpFile(temp),
+                    parseExifFile(temp),
+                    fromFullCache = true,
+                    fullResolution = true,
+                )
+            }
+            val embedded = extractLargestEmbeddedJpegFromFile(temp)
+            if (embedded != null) {
+                fullCache?.store(handle, embedded)
+                return PreviewResult(
+                    decodeSharp(embedded),
+                    parseExif(embedded),
+                    fromFullCache = true,
+                    fullResolution = true,
+                )
+            }
+            // 未知容器但本身是 JPEG 的情况
+            val bitmap = decodeSharpFile(temp)
+            if (bitmap != null) {
+                fullCache?.storeFromFile(handle, temp)
+                return PreviewResult(bitmap, parseExifFile(temp), true, true)
+            }
+            return PreviewResult(null, null, false, false)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun createTempFile(handle: Int): File? =
+        (getFullCache() ?: getThumbCache())?.createTempFile("dl-$handle")
+            ?: runCatching { File.createTempFile("niconn-$handle-", ".tmp") }.getOrNull()
 
     /** 全分辨率解码（保证放大清晰度），OOM 时降档 4096。 */
     private fun decodeSharp(bytes: ByteArray): android.graphics.Bitmap? =
         runCatching { decodeSampledRotated(bytes, 8192) }.getOrNull()
             ?: runCatching { decodeSampledRotated(bytes, 4096) }.getOrNull()
+
+    private fun decodeSharpFile(file: File): android.graphics.Bitmap? =
+        runCatching { decodeSampledRotatedFile(file, 8192) }.getOrNull()
+            ?: runCatching { decodeSampledRotatedFile(file, 4096) }.getOrNull()
 
     fun toggleSelect(handle: Int) {
         _selection.value = if (handle in _selection.value) {
@@ -244,20 +390,93 @@ class GalleryViewModel(
         GalleryFilter.NEF -> list.filter { it.formatLabel == "NEF" }
     }
 
+    /** 全选/取消全选当前筛选下的列表（ALL/JPG/NEF）；选中后再由底部操作条下载或删除。 */
+    fun toggleSelectAll() {
+        if (_downloading.value) return
+        val visible = _items.value.map { it.handle }.toSet()
+        if (visible.isEmpty()) return
+        _selection.value = if (_selection.value.containsAll(visible)) emptySet() else visible
+    }
+
+    fun cancelDownload() {
+        if (!_downloading.value) return
+        cancelRequested.set(true)
+        _cancelling.value = true
+    }
+
     fun downloadSelected(context: Context) {
         val session = getSession() ?: return
-        if (_selection.value.isEmpty()) return
+        val handles = _selection.value.toList()
+        if (handles.isEmpty() || _downloading.value) return
+        cancelRequested.set(false)
+        _cancelling.value = false
         _downloading.value = true
+        _downloadProgress.value = DownloadProgress(
+            totalFiles = handles.size,
+            completedFiles = 0,
+            currentFileIndex = 1,
+            currentBytes = 0,
+            currentTotalBytes = null,
+        )
         viewModelScope.launch {
             try {
-                val controller = GalleryController(session)
-                _selection.value.forEach { handle ->
-                    controller.loadImage(handle)?.let { saveToDownloads(context, "NiConn_$handle.jpg", it) }
+                withContext(Dispatchers.IO) {
+                    val controller = GalleryController(session)
+                    downloadLoop@ for ((index, handle) in handles.withIndex()) {
+                        if (cancelRequested.get()) break@downloadLoop
+                        val fileNo = index + 1
+                        _downloadProgress.value = DownloadProgress(
+                            totalFiles = handles.size,
+                            completedFiles = index,
+                            currentFileIndex = fileNo,
+                            currentBytes = 0,
+                            currentTotalBytes = null,
+                        )
+                        val temp = createTempFile(handle)
+                            ?: throw IOException("无法创建临时文件")
+                        try {
+                            val outcome = controller.downloadImageToFile(
+                                handle = handle,
+                                file = temp,
+                                onProgress = { downloaded, total ->
+                                    _downloadProgress.value = DownloadProgress(
+                                        totalFiles = handles.size,
+                                        completedFiles = index,
+                                        currentFileIndex = fileNo,
+                                        currentBytes = downloaded,
+                                        currentTotalBytes = total.takeIf { it > 0 },
+                                    )
+                                },
+                                isCancelled = { cancelRequested.get() },
+                            )
+                            when (outcome) {
+                                DownloadOutcome.CANCELLED -> break@downloadLoop
+                                DownloadOutcome.FAILED -> throw IOException("下载失败：句柄 $handle")
+                                DownloadOutcome.SUCCESS -> {
+                                    val format = handleFormats[handle] ?: controller.objectFormat(handle)
+                                    val (ext, mime) = downloadMeta(format)
+                                    saveToDownloads(context, "NiConn_$handle$ext", mime, temp)
+                                    _downloadProgress.value = DownloadProgress(
+                                        totalFiles = handles.size,
+                                        completedFiles = index + 1,
+                                        currentFileIndex = fileNo,
+                                        currentBytes = 0,
+                                        currentTotalBytes = null,
+                                    )
+                                }
+                            }
+                        } finally {
+                            temp.delete()
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 _error.value = AppLanguage.tr("下载失败", "Download failed") + ": ${e.message}"
             } finally {
                 _downloading.value = false
+                _cancelling.value = false
+                cancelRequested.set(false)
+                _downloadProgress.value = null
                 _selection.value = emptySet()
             }
         }
@@ -276,9 +495,10 @@ class GalleryViewModel(
                 _thumbs.value = _thumbs.value.filterKeys { it !in deleted }
                 deleted.forEach {
                     handleFormats.remove(it)
-                    // 同步清两级磁盘缓存，防同号句柄复用时串图
+                    // 同步清各级磁盘缓存，防同号句柄复用时串图
                     getThumbCache()?.remove(it)
                     getFullCache()?.remove(it)
+                    getFhdCache()?.remove(it)
                 }
                 _selection.value = emptySet()
                 com.niconn.AppLog.d("GAL", "deleted=${deleted.size} remaining=${_items.value.size}")
@@ -291,13 +511,30 @@ class GalleryViewModel(
     private fun label(handle: Int): String? =
         handleFormats[handle]?.let { GalleryController.formatLabel(it) }
 
-    private fun saveToDownloads(context: Context, name: String, bytes: ByteArray) {
+    private fun downloadMeta(format: Int?): Pair<String, String> = when (format) {
+        0x3801 -> ".jpg" to "image/jpeg"
+        0x3000, 0x3800 -> ".nef" to "image/x-nikon-nef"
+        0xB200 -> ".heic" to "image/heif"
+        else -> ".bin" to "application/octet-stream"
+    }
+
+    private fun saveToDownloads(context: Context, name: String, mime: String, file: File) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         }
-        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
-        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("无法创建下载文件")
+        try {
+            val output = resolver.openOutputStream(uri) ?: throw IOException("无法写入下载文件")
+            output.use { out ->
+                FileInputStream(file).use { input -> input.copyTo(out, 64 * 1024) }
+            }
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
     }
 }

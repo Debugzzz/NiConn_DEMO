@@ -36,4 +36,19 @@ class NkCommandCodecTest {
         assertEquals(0x2001, resp.code)
         assertEquals(1, resp.txn)
     }
+
+    @Test
+    fun `decodes 4-byte transaction id and 32-bit response params`() {
+        val payload = byteArrayOf(
+            0x01, 0x20, // response code 0x2001
+            0x02, 0x00, 0x00, 0x00, // txn = 2
+            0x10, 0x00, 0x00, 0x00, // param0 = 16 (actual bytes)
+            0x34, 0x12, 0x00, 0x00, // param1 = 0x1234
+        )
+        val resp = NkCommandCodec.decodeResponse(payload)
+        assertEquals(0x2001, resp.code)
+        assertEquals(2, resp.txn)
+        assertEquals(listOf(16L, 0x1234L), resp.params)
+        assertEquals(16, resp.param)
+    }
 }

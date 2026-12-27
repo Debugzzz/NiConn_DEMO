@@ -18,9 +18,14 @@ class ThumbCache(
     private val indexFile = File(dir, INDEX_FILE)
     private val lock = Any()
 
+    /** 缓存文件本体（供 BitmapFactory/ExifInterface 直接按文件解码，避免整份读入内存）。 */
+    fun fileFor(handle: Int): File? = synchronized(lock) {
+        File(dir, "$handle.jpg").takeIf { it.isFile && it.length() > 0 }
+    }
+
     /** 读取缓存的缩略图 JPEG；未缓存返回 null。 */
     fun load(handle: Int): ByteArray? = synchronized(lock) {
-        runCatching { File(dir, "$handle.jpg").takeIf { it.isFile }?.readBytes() }.getOrNull()
+        runCatching { fileFor(handle)?.readBytes() }.getOrNull()
     }
 
     /** 写入缩略图并登记索引。 */
@@ -35,11 +40,39 @@ class ThumbCache(
         }
     }
 
+    /** 从临时文件复制入缓存（大图/预览不经过 ByteArray，直接文件拷贝）。 */
+    fun storeFromFile(handle: Int, source: File): Boolean = synchronized(lock) {
+        if (!source.isFile || source.length() <= 0) return false
+        runCatching {
+            dir.mkdirs()
+            val target = File(dir, "$handle.jpg")
+            val tmp = File(dir, "$handle.jpg.tmp")
+            source.inputStream().use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return false
+            }
+            writeIndex(readIndex() + handle)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** 在缓存目录内创建临时文件（与缓存同分区，避免下载大文件占用其他空间）。 */
+    fun createTempFile(prefix: String): File? = synchronized(lock) {
+        runCatching {
+            dir.mkdirs()
+            File.createTempFile(prefix, ".tmp", dir)
+        }.getOrNull()
+    }
+
     /** 删除单张缓存（照片被删除后清掉，防同号句柄复用串图）。 */
     fun remove(handle: Int) {
         synchronized(lock) {
             runCatching {
                 File(dir, "$handle.jpg").delete()
+                File(dir, "$handle.jpg.tmp").delete()
                 writeIndex(readIndex() - handle)
             }
         }

@@ -12,10 +12,15 @@ object NkOps {
     const val GetObject = 0x1009
     const val GetThumb = 0x100A
     const val GetLargeThumb = 0x90C4
+    const val GetFhdPicture = 0x920F
+    const val GetPartialObject = 0x101B
+    const val GetPartialObjectEx = 0x9431
+    const val GetPartialObjectHighSpeed = 0x9400
     const val DeleteObject = 0x100B
     const val SetDevicePropValueEx = 0x943C
     const val DeviceReady = 0x90C8
     const val ChangeCameraMode = 0x90C2
+    const val ChangeApplicationMode = 0x9435
     const val AfDrive = 0x90C1
     const val ChangeAfArea = 0x9205
     const val InitiateCaptureRecInMedia = 0x9207
@@ -32,4 +37,5 @@ object NkOps {
     const val DEVICE_BUSY = 0x2019
     const val OUT_OF_FOCUS = 0xA002
     const val NOT_LIVE_VIEW = 0xA00B
+    const val NO_FULLHD_PRESENT = 0xA00F
 }

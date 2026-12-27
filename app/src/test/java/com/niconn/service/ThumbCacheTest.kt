@@ -62,4 +62,16 @@ class ThumbCacheTest {
         cache.remove(1)
         assertNull(cache.load(1))
     }
+
+    @Test
+    fun `storeFromFile copies file and exposes cache file for file decoding`() {
+        val cache = ThumbCache(tmp.root, "cam-A")
+        val src = tmp.newFile("preview.jpg").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        org.junit.Assert.assertTrue(cache.storeFromFile(5, src))
+        val cached = cache.fileFor(5)
+        assertNotNull(cached)
+        assertArrayEquals(byteArrayOf(9, 8, 7), cached!!.readBytes())
+        // 原始临时文件仍保留给调用方清理
+        org.junit.Assert.assertTrue(src.exists())
+    }
 }
