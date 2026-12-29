@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> 本仓库（NiConn_DEMO）已迁移至新仓库 **[Debugzzz/NiConn](https://github.com/Debugzzz/NiConn)**，后续开发、Issue 与 Release 均在新仓库更新。
+> **v1.0.0 下载：** [NiConn v1.0.0](https://github.com/Debugzzz/NiConn/releases/tag/v1.0.0)
+
 <p align="center">
   <img src="assets/icon.png" width="128" alt="NiConn_DEMO" />
 </p>

@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> This repository (NiConn_DEMO) has moved to **[Debugzzz/NiConn](https://github.com/Debugzzz/NiConn)**. Future development, issues and releases continue there.
+> **v1.0.0 download:** [NiConn v1.0.0](https://github.com/Debugzzz/NiConn/releases/tag/v1.0.0)
+
 <p align="center">
   <img src="assets/icon.png" width="128" alt="NiConn_DEMO" />
 </p>
